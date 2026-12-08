@@ -1,6 +1,6 @@
-package com.naufalseblak.reelclipper.export
-
 @file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.naufalseblak.reelclipper.export
 
 import android.content.ContentValues
 import android.content.Context
@@ -24,6 +24,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import com.google.common.collect.ImmutableList
 import com.naufalseblak.reelclipper.model.ExportOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -82,7 +83,7 @@ object ClipExporter {
             val videoEffects = mutableListOf<Effect>()
             crop?.let { videoEffects.add(it) }
             val overlays = VideoOverlays.buildOverlays(context, options)
-            if (overlays.isNotEmpty()) videoEffects.add(OverlayEffect(overlays))
+            if (overlays.isNotEmpty()) videoEffects.add(OverlayEffect(ImmutableList.copyOf(overlays)))
 
             val edited = EditedMediaItem.Builder(mediaItem)
                 .setEffects(Effects(emptyList(), videoEffects))
