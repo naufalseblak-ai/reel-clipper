@@ -1,0 +1,27 @@
+# Android / Gradle
+*.iml
+.gradle
+/local.properties
+/.idea/
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+# Keystore & secrets — jangan pernah di-commit
+*.jks
+*.keystore
+**/api-key*.json
+**/*secret*
+# Log
+*.log
+# Android Studio
+.idea/
+*.iml
+# OS
+Thumbs.db
