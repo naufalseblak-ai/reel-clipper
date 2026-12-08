@@ -38,6 +38,10 @@ class AppViewModel : ViewModel() {
     private val _videoUri = MutableStateFlow<Uri?>(null)
     val videoUri: StateFlow<Uri?> = _videoUri.asStateFlow()
 
+    /** True kalau sumber video adalah HLS YouTube (tanpa stream gabungan). */
+    private val _videoIsHls = MutableStateFlow(false)
+    val videoIsHls: StateFlow<Boolean> = _videoIsHls.asStateFlow()
+
     private val _videoName = MutableStateFlow("")
     val videoName: StateFlow<String> = _videoName.asStateFlow()
 
@@ -97,6 +101,7 @@ class AppViewModel : ViewModel() {
 
     fun setVideo(context: Context, uri: Uri, name: String) {
         _videoUri.value = uri
+        _videoIsHls.value = false
         _videoName.value = name
         _videoDurationMs.value = getDurationMs(context, uri)
         _audioUri.value = null
@@ -153,7 +158,7 @@ class AppViewModel : ViewModel() {
                 _youtubeState.value = YouTubeFetchState.Ready(info)
                 _statusMessage.value =
                     "Siap: ${info.title} (${formatDuration(info.durationMs)}). " +
-                        "Audio sudah diunduh untuk analisis, videonya tidak diunduh utuh."
+                    "Audio sudah diunduh untuk analisis, videonya tidak diunduh utuh."
             } catch (e: Exception) {
                 _youtubeState.value = YouTubeFetchState.Failed(
                     "Download audio gagal: ${e.message ?: "coba lagi"}"
@@ -164,6 +169,7 @@ class AppViewModel : ViewModel() {
 
     private fun setYouTubeVideo(info: YouTubeVideoInfo, quality: YouTubeQuality, audioFile: File) {
         _videoUri.value = Uri.parse(quality.url)
+        _videoIsHls.value = quality.isHls
         _videoName.value = info.title
         _videoDurationMs.value = info.durationMs
         _audioUri.value = Uri.fromFile(audioFile)
@@ -238,7 +244,7 @@ class AppViewModel : ViewModel() {
                     _subtitleEntries.value = result.entries
                     _subtitleStatus.value =
                         "Subtitle siap: ${result.entries.size} baris. " +
-                            "Subtitle akan dibakar saat export."
+                        "Subtitle akan dibakar saat export."
                 }
                 is GeminiSubtitleService.Result.Failure -> {
                     _subtitleStatus.value = "Subtitle gagal: ${result.message}"
@@ -260,7 +266,8 @@ class AppViewModel : ViewModel() {
             _statusMessage.value = "Mengekspor klip..."
             val name = nextClipName()
             val out = ClipExporter.exportClip(
-                context, uri, startMs, endMs, name, currentExportOptions()
+                context, uri, startMs, endMs, name, currentExportOptions(),
+                isHls = _videoIsHls.value
             ) { p -> _exportProgress.value = p }
             _exportProgress.value = null
             _statusMessage.value = if (out != null) "Klip tersimpan: $name" else "Export gagal, coba lagi"
@@ -280,7 +287,8 @@ class AppViewModel : ViewModel() {
                 _statusMessage.value = "Mengekspor klip $index dari $total..."
                 val name = nextClipName()
                 val out = ClipExporter.exportClip(
-                    context, uri, cursor, clipEnd, name, currentExportOptions()
+                    context, uri, cursor, clipEnd, name, currentExportOptions(),
+                    isHls = _videoIsHls.value
                 ) { p -> _exportProgress.value = p }
                 if (out == null) {
                     _statusMessage.value = "Export berhenti di klip $index"
