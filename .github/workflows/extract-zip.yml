@@ -1,9 +1,13 @@
 name: Extract project zip
 
 # Sekali jalan: extract reel-clipper.zip yang sudah ada di repo,
-# lalu hapus zip-nya dan hapus file workflow ini sendiri.
-# Setelah commit ini, .github/workflows/android.yml ikut ter-extract
-# dan otomatis nge-build APK debug.
+# lalu commit hasilnya — KECUALI file workflow android.yml.
+# Alasan: token GitHub App (GITHUB_TOKEN) tidak diizinkan membuat/mengubah
+# file di .github/workflows/, jadi android.yml JANGAN ikut di-push dari sini.
+# File workflow ini sengaja TIDAK dihapus setelah jalan, supaya commit-nya
+# tidak menyentuh file workflow apa pun. Kalau zip sudah tidak ada,
+# workflow ini langsung berhenti (exit 0) dan tidak berbuat apa-apa.
+# Setelah extract berhasil, android.yml dibuat terpisah lewat web GitHub.
 on:
   push:
     branches: [main]
@@ -30,7 +34,13 @@ jobs:
           fi
           unzip -o reel-clipper.zip
           rm reel-clipper.zip
-          rm -f .github/workflows/extract-zip.yml
+          # JANGAN ikut push android.yml: GITHUB_TOKEN tidak boleh
+          # membuat/mengubah file workflow. File itu dibuat terpisah
+          # lewat web GitHub setelah extract berhasil.
+          rm -f .github/workflows/android.yml
+          # JANGAN hapus extract-zip.yml ini: menghapus file workflow
+          # juga akan ditolak saat push. File ini jadi tidak aktif
+          # setelah zip tidak ada (lihat cek di atas).
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A
@@ -39,5 +49,5 @@ jobs:
             exit 0
           fi
           git status --short
-          git commit -m "Extract reel-clipper.zip: add app/ and .github/"
+          git commit -m "Extract reel-clipper.zip: add app/ (without android.yml)"
           git push
