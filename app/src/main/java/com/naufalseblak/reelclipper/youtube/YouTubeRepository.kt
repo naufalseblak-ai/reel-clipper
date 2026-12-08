@@ -13,13 +13,15 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 
-/** Satu pilihan kualitas video (hanya stream gabungan video+audio). */
+/** Satu pilihan kualitas video. */
 data class YouTubeQuality(
-    /** Label tampil, mis. "720p". */
+    /** Label tampil, mis. "720p" atau "HLS (otomatis)". */
     val label: String,
     val height: Int,
     /** URL stream langsung (ditandatangani YouTube, berlaku beberapa jam). */
-    val url: String
+    val url: String,
+    /** True kalau sumbernya HLS (fallback saat tidak ada stream gabungan). */
+    val isHls: Boolean = false
 )
 
 /** Info video YouTube hasil ekstraksi — TANPA download file video. */
@@ -54,8 +56,10 @@ sealed interface YouTubeFetchState {
  * 3. Video TIDAK PERNAH diunduh utuh. Saat export, Transformer membaca
  *    stream progresif (muxed) lewat URL-nya langsung dan — berkat
  *    ClippingConfiguration + HTTP Range — hanya mengambil byte yang
- *    mencakup rentang klip yang dipilih. Jadi "download hanya klipnya"
- *    dikerjakan oleh ExoPlayer/Transformer sendiri, bukan dengan
+ *    mencakup rentang klip yang dipilih. Kalau video tidak punya stream
+ *    gabungan (banyak video 60fps begitu), dipakai HLS: Transformer
+ *    hanya mengambil segmen dalam rentang klip. Jadi "download hanya
+ *    klipnya" dikerjakan oleh ExoPlayer/Transformer sendiri, bukan dengan
  *    download manual segmen DASH (yang rapuh dan tidak sempat diuji).
  *
  * Catatan: URL stream YouTube ditandatangani dan kedaluwarsa (biasanya
@@ -97,18 +101,29 @@ object YouTubeRepository {
         val title = info.name?.takeIf { it.isNotBlank() } ?: "Video YouTube"
         val durationMs = (info.duration * 1000L).coerceAtLeast(0L)
 
-        // Hanya stream gabungan (video+audio) yang dipakai sebagai sumber
-        // export — stream video-only (1080p ke atas) tidak punya audio dan
-        // butuh muxing terpisah, jadi tidak ditawarkan di v2.
-        val qualities = info.videoStreams
+        // Utamakan stream gabungan (video+audio). Tapi banyak video YouTube
+        // — termasuk yang 60fps — TIDAK PUNYA stream gabungan sama sekali,
+        // hanya video-only + audio-only terpisah. Untuk video seperti itu
+        // pakai HLS (manifest gabungan dari YouTube) sebagai fallback:
+        // Transformer tetap hanya mengambil segmen dalam rentang klip.
+        val muxed = info.videoStreams
             .filter { !it.isVideoOnly }
             .sortedByDescending { it.height }
             .distinctBy { it.height }
             .map { YouTubeQuality(label = it.resolution, height = it.height, url = it.content) }
-        require(qualities.isNotEmpty()) {
-            "Tidak ada stream video+audio untuk video ini (mungkin live / age-restricted)."
+        val qualities = if (muxed.isNotEmpty()) {
+            muxed
+        } else {
+            val hlsUrl = info.hlsUrl
+            if (!hlsUrl.isNullOrBlank()) {
+                listOf(YouTubeQuality(label = "HLS (otomatis)", height = 0, url = hlsUrl, isHls = true))
+            } else {
+                emptyList()
+            }
         }
-
+        require(qualities.isNotEmpty()) {
+            "Video ini tidak menyediakan stream gabungan video+audio maupun HLS. Coba video lain."
+        }
         val audio = pickAudioStream(info.audioStreams)
         YouTubeVideoInfo(
             url = cleanUrl,
