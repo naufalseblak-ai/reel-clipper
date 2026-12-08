@@ -53,17 +53,18 @@ object ClipExporter {
         suspendCancellableCoroutine { cont ->
             val cacheFile = File(context.cacheDir, "export_${System.currentTimeMillis()}.mp4")
             val crop = verticalCrop(context, sourceUri)
-            val mediaItem = MediaItem.fromUri(sourceUri)
-            val edited = EditedMediaItem.Builder(mediaItem)
+            val mediaItem = MediaItem.Builder()
+                .setUri(sourceUri)
                 .setClippingConfiguration(
                     ClippingConfiguration.Builder()
                         .setStartPositionMs(startMs)
                         .setEndPositionMs(endMs)
                         .build()
                 )
-                .setEffects(Effects(listOfNotNull(crop), emptyList()))
                 .build()
-
+            val edited = EditedMediaItem.Builder(mediaItem)
+                .setEffects(Effects(emptyList(), listOfNotNull(crop)))
+                .build()
             var finished = false
             val handler = Handler(Looper.getMainLooper())
             lateinit var transformer: Transformer
