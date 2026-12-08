@@ -9,10 +9,11 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
-import androidx.media3.common.ClippingConfiguration
+import androidx.media3.common.MediaItem.ClippingConfiguration
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.effect.Crop
+import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
@@ -77,14 +78,14 @@ object ClipExporter {
 
             transformer = Transformer.Builder(context)
                 .addListener(object : Transformer.Listener {
-                    override fun onCompleted(composition: MediaItem, exportResult: ExportResult) {
+                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         // Salin hasil dari cache ke galeri (Movies/ReelClipper).
                         val outUri = copyToGallery(context, cacheFile, fileName)
                         finishWith(outUri)
                     }
 
                     override fun onError(
-                        composition: MediaItem,
+                        composition: Composition,
                         exportResult: ExportResult,
                         exportException: ExportException
                     ) {
