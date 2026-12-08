@@ -25,6 +25,7 @@ android {
             )
         }
     }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -32,9 +33,11 @@ android {
         // desugaring supaya tetap jalan di minSdk 26.
         isCoreLibraryDesugaringEnabled = true
     }
+
     kotlinOptions {
         jvmTarget = "17"
     }
+
     buildFeatures {
         compose = true
     }
@@ -60,6 +63,8 @@ dependencies {
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-common:$media3Version")
     implementation("androidx.media3:media3-effect:$media3Version")
+    // HLS: fallback untuk video tanpa stream gabungan (lihat YouTubeRepository).
+    implementation("androidx.media3:media3-exoplayer-hls:$media3Version")
 
     // v2 — YouTube tanpa API key: NewPipeExtractor (GPLv3) + OkHttp.
     // Desugaring untuk API Java 8+ NewPipeExtractor di minSdk 26.
