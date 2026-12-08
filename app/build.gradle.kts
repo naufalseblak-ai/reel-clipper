@@ -30,7 +30,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
         // NewPipeExtractor memakai API Java 8+ (java.time, dsb.) —
         // desugaring supaya tetap jalan di minSdk 26.
-        coreLibraryDesugaringEnabled = true
+        isCoreLibraryDesugaringEnabled = true
     }
     kotlinOptions {
         jvmTarget = "17"
