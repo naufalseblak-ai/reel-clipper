@@ -62,13 +62,18 @@ object ClipExporter {
         endMs: Long,
         fileName: String,
         options: ExportOptions = ExportOptions(),
+        isHls: Boolean = false,
         onProgress: (Float) -> Unit
     ): Uri? = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { cont ->
             val cacheFile = File(context.cacheDir, "export_${System.currentTimeMillis()}.mp4")
             val crop = cropForRatio(context, sourceUri, options.ratio.ratio)
-            val mediaItem = MediaItem.Builder()
-                .setUri(sourceUri)
+            val mediaItemBuilder = MediaItem.Builder().setUri(sourceUri)
+            // URL HLS YouTube tidak berakhiran .m3u8, jadi tipe konten harus
+            // disebut eksplisit — kalau tidak, ExoPlayer menebak progresif
+            // dan gagal membaca manifest.
+            if (isHls) mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            val mediaItem = mediaItemBuilder
                 .setClippingConfiguration(
                     ClippingConfiguration.Builder()
                         .setStartPositionMs(startMs)
