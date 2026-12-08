@@ -104,7 +104,7 @@ object YouTubeRepository {
             .filter { !it.isVideoOnly }
             .sortedByDescending { it.height }
             .distinctBy { it.height }
-            .map { YouTubeQuality(label = it.resolution, height = it.height, url = it.url) }
+            .map { YouTubeQuality(label = it.resolution, height = it.height, url = it.content) }
         require(qualities.isNotEmpty()) {
             "Tidak ada stream video+audio untuk video ini (mungkin live / age-restricted)."
         }
@@ -116,7 +116,7 @@ object YouTubeRepository {
             uploader = info.uploaderName ?: "",
             durationMs = durationMs,
             qualities = qualities,
-            audioUrl = audio.url,
+            audioUrl = audio.content,
             audioItag = audio.itag
         )
     }
