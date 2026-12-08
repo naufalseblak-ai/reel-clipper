@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.naufalseblak.reelclipper"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.naufalseblak.reelclipper"
@@ -54,7 +54,7 @@ dependencies {
 
     // Media3 — gratis, bawaan ekosistem Android. ExoPlayer untuk preview,
     // Transformer untuk trim/export. Tanpa FFmpeg binary, tanpa library berbayar.
-    val media3Version = "1.4.1"
+    val media3Version = "1.6.1"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-transformer:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
