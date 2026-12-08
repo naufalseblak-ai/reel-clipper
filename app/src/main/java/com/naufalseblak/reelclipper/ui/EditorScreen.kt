@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem.ClippingConfiguration
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.naufalseblak.reelclipper.model.AppColor
@@ -55,6 +56,7 @@ import com.naufalseblak.reelclipper.model.WatermarkPosition
 fun EditorScreen(viewModel: AppViewModel, onBack: () -> Unit, onOpenSettings: () -> Unit) {
     val context = LocalContext.current
     val videoUri by viewModel.videoUri.collectAsState()
+    val videoIsHls by viewModel.videoIsHls.collectAsState()
     val durationMs by viewModel.videoDurationMs.collectAsState()
     val exportProgress by viewModel.exportProgress.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
@@ -88,16 +90,17 @@ fun EditorScreen(viewModel: AppViewModel, onBack: () -> Unit, onOpenSettings: ()
     val player = remember {
         ExoPlayer.Builder(context).build()
     }
-    DisposableEffect(videoUri, range) {
+    DisposableEffect(videoUri, videoIsHls, range) {
         val uri = videoUri
         if (uri != null) {
-            val item = MediaItem.Builder()
-                .setUri(uri)
+            val itemBuilder = MediaItem.Builder().setUri(uri)
+            if (videoIsHls) itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            val item = itemBuilder
                 .setClippingConfiguration(
                     ClippingConfiguration.Builder()
-                        .setStartPositionMs((range.start * 1000).toLong())
-                        .setEndPositionMs((range.endInclusive * 1000).toLong())
-                        .build()
+                    .setStartPositionMs((range.start * 1000).toLong())
+                    .setEndPositionMs((range.endInclusive * 1000).toLong())
+                    .build()
                 )
                 .build()
             player.setMediaItem(item)
@@ -298,7 +301,7 @@ fun EditorScreen(viewModel: AppViewModel, onBack: () -> Unit, onOpenSettings: ()
                     if (!hasGeminiKey) {
                         Text(
                             "Isi API key Gemini (Google AI Studio, gratis) dulu di Pengaturan " +
-                                "agar tombol subtitle aktif. Tanpa key, aplikasi tetap jalan normal.",
+                            "agar tombol subtitle aktif. Tanpa key, aplikasi tetap jalan normal.",
                             style = MaterialTheme.typography.bodyMedium
                         )
                         OutlinedButton(onClick = onOpenSettings) { Text("Buka Pengaturan") }
@@ -316,7 +319,7 @@ fun EditorScreen(viewModel: AppViewModel, onBack: () -> Unit, onOpenSettings: ()
                         if (subtitleEntries.isNotEmpty()) {
                             Text(
                                 "Subtitle siap: ${subtitleEntries.size} baris. " +
-                                    "Subtitle dibakar saat export.",
+                                "Subtitle dibakar saat export.",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             OutlinedButton(onClick = { viewModel.clearSubtitles() }) {
