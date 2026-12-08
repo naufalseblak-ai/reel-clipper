@@ -3,7 +3,7 @@ package com.naufalseblak.reelclipper.settings
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import androidx.security.crypto.MasterKeys
 
 /**
  * Penyimpanan API key Gemini milik user.
@@ -38,15 +38,16 @@ object ApiKeyStore {
         prefs(context).edit().remove(KEY_API_KEY).apply()
     }
 
+    @Suppress("DEPRECATION")
     private fun prefs(context: Context): SharedPreferences {
         val appContext = context.applicationContext
-        val masterKey = MasterKey.Builder(appContext)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
+        // MasterKey (API baru security-crypto) tidak ter-resolve di build ini,
+        // jadi pakai API lama MasterKeys (alias string) yang selalu tersedia.
+        val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
         return EncryptedSharedPreferences.create(
-            appContext,
             PREFS_NAME,
-            masterKey,
+            masterKeyAlias,
+            appContext,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
