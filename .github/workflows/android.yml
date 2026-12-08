@@ -1,0 +1,35 @@
+name: Build Debug APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Repo ini tidak menyertakan gradle-wrapper.jar (file binary, tidak bisa
+      # di-push lewat GitHub snapshot API yang hanya menerima file UTF-8),
+      # jadi Gradle disediakan langsung oleh setup-gradle.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: reelclipper-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
