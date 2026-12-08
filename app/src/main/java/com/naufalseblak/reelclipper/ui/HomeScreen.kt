@@ -66,8 +66,8 @@ fun HomeScreen(
             Text("ReelClipper", style = MaterialTheme.typography.headlineMedium)
             Text(
                 "Tempel link YouTube atau pilih video dari galeri, lalu cari klip " +
-                    "viralnya. Video YouTube tidak diunduh utuh — analisis pakai audio " +
-                    "saja, baru klip yang dipilih yang diambil.",
+                "viralnya. Video YouTube tidak diunduh utuh — analisis pakai audio " +
+                "saja, baru klip yang dipilih yang diambil.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Spacer(Modifier.height(4.dp))
@@ -135,7 +135,7 @@ private fun YouTubeSection(viewModel: AppViewModel) {
             Text("Dari YouTube", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Tempel link video YouTube. Info video diambil dulu tanpa download, " +
-                    "lalu kamu pilih kualitasnya.",
+                "lalu kamu pilih kualitasnya.",
                 style = MaterialTheme.typography.bodyMedium
             )
             OutlinedTextField(
@@ -172,7 +172,14 @@ private fun YouTubeSection(viewModel: AppViewModel) {
                     Text(video.title, style = MaterialTheme.typography.titleSmall)
                     if (video.uploader.isNotBlank()) Text("oleh ${video.uploader}")
                     Text("Durasi: ${formatDuration(video.durationMs)}")
-                    Text("Pilih kualitas (video+audio):")
+                    Text("Pilih kualitas:")
+                    if (video.qualities.size == 1 && video.qualities[0].isHls) {
+                        Text(
+                            "Video ini tidak punya stream gabungan — dipakai HLS, " +
+                                "kualitas menyesuaikan koneksi.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         video.qualities.forEach { quality ->
                             FilterChip(
@@ -191,8 +198,8 @@ private fun YouTubeSection(viewModel: AppViewModel) {
                     ) { Text("Download Audio & Siapkan Video") }
                     Text(
                         "Yang diunduh hanya trek audionya (kecil, untuk analisis). " +
-                            "Video utuh tidak diunduh — klip yang dipilih nanti " +
-                            "diambil langsung dari stream saat export.",
+                        "Video utuh tidak diunduh — klip yang dipilih nanti " +
+                        "diambil langsung dari stream saat export.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
