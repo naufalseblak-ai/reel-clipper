@@ -1,0 +1,43 @@
+name: Extract project zip
+
+# Sekali jalan: extract reel-clipper.zip yang sudah ada di repo,
+# lalu hapus zip-nya dan hapus file workflow ini sendiri.
+# Setelah commit ini, .github/workflows/android.yml ikut ter-extract
+# dan otomatis nge-build APK debug.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'reel-clipper.zip'
+      - '.github/workflows/extract-zip.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract zip and commit the files
+        run: |
+          set -e
+          if [ ! -f reel-clipper.zip ]; then
+            echo "reel-clipper.zip sudah tidak ada, tidak ada yang dikerjakan."
+            exit 0
+          fi
+          unzip -o reel-clipper.zip
+          rm reel-clipper.zip
+          rm -f .github/workflows/extract-zip.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Tidak ada perubahan setelah extract."
+            exit 0
+          fi
+          git status --short
+          git commit -m "Extract reel-clipper.zip: add app/ and .github/"
+          git push
