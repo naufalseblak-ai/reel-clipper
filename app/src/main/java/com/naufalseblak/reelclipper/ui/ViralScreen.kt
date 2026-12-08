@@ -147,29 +147,34 @@ fun ViralScreen(
                 }
             }
             is ViralProgress.Failed -> item { Text(progress.message) }
-            is ViralProgress.Done -> {
-                val resultCategory = progress.candidates.firstOrNull()?.category?.label ?: ""
-                item {
-                    Text(
-                        "Kandidat terbaik — $resultCategory:",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-                items(progress.candidates) { candidate ->
-                    CandidateCard(
-                        candidate = candidate,
-                        onPreview = { onPreviewCandidate(candidate) },
-                        onExport = {
-                            viewModel.exportRange(context, candidate.startMs, candidate.endMs)
-                        }
-                    )
-                }
-            }
-            null -> Unit
+            else -> Unit
         }
 
-        exportProgress?.let { p ->
-            item { Text("Mengekspor... ${(p * 100).toInt()}%") }
+        val doneCandidates = (viralProgress as? ViralProgress.Done)?.candidates.orEmpty()
+        if (doneCandidates.isNotEmpty()) {
+            item {
+                Text(
+                    "Kandidat terbaik — ${doneCandidates.firstOrNull()?.category?.label ?: ""}:",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+            items(
+                items = doneCandidates,
+                key = { candidate: ViralCandidate -> "${candidate.startMs}-${candidate.endMs}" }
+            ) { candidate: ViralCandidate ->
+                CandidateCard(
+                    candidate = candidate,
+                    onPreview = { onPreviewCandidate(candidate) },
+                    onExport = {
+                        viewModel.exportRange(context, candidate.startMs, candidate.endMs)
+                    }
+                )
+            }
+        }
+
+        val exportP = exportProgress
+        if (exportP != null) {
+            item { Text("Mengekspor... ${(exportP * 100).toInt()}%") }
         }
         if (statusMessage.isNotBlank()) {
             item { Text(statusMessage) }
