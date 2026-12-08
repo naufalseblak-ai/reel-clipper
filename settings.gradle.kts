@@ -10,6 +10,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // NewPipeExtractor (YouTube, tanpa API key) hanya ada di JitPack.
+        maven { url = uri("https://jitpack.io") }
     }
 }
 rootProject.name = "ReelClipper"

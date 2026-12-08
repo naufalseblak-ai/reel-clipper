@@ -105,6 +105,55 @@ class ViralClipFinder {
         }
     }
 
+    /**
+     * Analisis KHUSUS audio (alur YouTube v2): sumbernya file audio saja
+     * (bukan video utuh), jadi tidak ada analisis gerakan. Skor gerakan
+     * dihitung 0 dan bobotnya otomatis tidak berpengaruh. Transkrip tetap
+     * dicoba seperti biasa (MediaPlayer bisa memutar file audio).
+     * Dipakai setelah [YouTubeRepository] mengunduh trek audio saja.
+     */
+    suspend fun findCandidatesAudioOnly(
+        context: Context,
+        audioUri: Uri,
+        category: ClipCategory,
+        keywords: List<String>,
+        durationMs: Long,
+        onProgress: (String) -> Unit
+    ): List<ViralCandidate> = withContext(Dispatchers.Default) {
+        try {
+            if (durationMs < 15_000L) return@withContext emptyList()
+
+            onProgress(
+                when (category) {
+                    ClipCategory.HUMOR -> "Mencari bagian paling lucu..."
+                    ClipCategory.SERIUS -> "Mencari bagian daging dari kata kunci kamu..."
+                    ClipCategory.OTOMATIS -> "Menganalisis suara video..."
+                }
+            )
+            val audio = AudioAnalyzer.analyze(context, audioUri, durationMs)
+
+            // Tanpa video utuh: tidak ada gerakan. VisualAnalysis kosong
+            // membuat motionScore selalu 0 (aman, tidak crash).
+            val visual = VisualAnalysis(emptyList())
+
+            var transcript: List<Transcriber.TranscriptPiece>? = null
+            if (durationMs <= MAX_TRANSCRIPT_DURATION_MS && Transcriber.isAvailable(context)) {
+                onProgress("Mencoba membuat transkrip (opsional)...")
+                transcript = Transcriber.transcribeRange(context, audioUri, 0L, durationMs)
+            }
+
+            onProgress("Menghitung skor tiap bagian...")
+            val candidates = when (category) {
+                ClipCategory.HUMOR -> findHumorCandidates(audio, visual, transcript, durationMs)
+                ClipCategory.SERIUS, ClipCategory.OTOMATIS ->
+                    scoreWindows(audio, visual, transcript, durationMs, category, keywords)
+            }
+            pickTop(candidates)
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
     // ------------------------------------------------------------------
     // HUMOR: tawa dulu, lalu mundur cari setup
     // ------------------------------------------------------------------

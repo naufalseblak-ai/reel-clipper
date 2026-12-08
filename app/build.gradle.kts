@@ -28,6 +28,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // NewPipeExtractor memakai API Java 8+ (java.time, dsb.) —
+        // desugaring supaya tetap jalan di minSdk 26.
+        coreLibraryDesugaringEnabled = true
     }
     kotlinOptions {
         jvmTarget = "17"
@@ -56,7 +59,16 @@ dependencies {
     implementation("androidx.media3:media3-transformer:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-common:$media3Version")
-implementation("androidx.media3:media3-effect:$media3Version")
+    implementation("androidx.media3:media3-effect:$media3Version")
+
+    // v2 — YouTube tanpa API key: NewPipeExtractor (GPLv3) + OkHttp.
+    // Desugaring untuk API Java 8+ NewPipeExtractor di minSdk 26.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
+
+    // v2 — simpan API key Gemini user dengan enkripsi (tidak pernah hardcode).
+    implementation("androidx.security:security-crypto:1.0.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

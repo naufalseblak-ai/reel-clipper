@@ -15,22 +15,32 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.naufalseblak.reelclipper.model.ClipItem
+import com.naufalseblak.reelclipper.youtube.YouTubeFetchState
+import com.naufalseblak.reelclipper.youtube.YouTubeQuality
 
 @Composable
 fun HomeScreen(
     viewModel: AppViewModel,
     onOpenEditor: () -> Unit,
-    onOpenViral: () -> Unit
+    onOpenViral: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
     val videoUri by viewModel.videoUri.collectAsState()
@@ -55,15 +65,23 @@ fun HomeScreen(
         item {
             Text("ReelClipper", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "Potong video jadi klip Reels 15-30 detik. 100% gratis, tanpa API key, semua diproses di HP.",
+                "Tempel link YouTube atau pilih video dari galeri, lalu cari klip " +
+                    "viralnya. Video YouTube tidak diunduh utuh — analisis pakai audio " +
+                    "saja, baru klip yang dipilih yang diambil.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Spacer(Modifier.height(4.dp))
-            Button(
-                onClick = { pickVideo.launch("video/*") },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Pilih Video dari Galeri") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { pickVideo.launch("video/*") },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Pilih Video dari Galeri") }
+                OutlinedButton(onClick = onOpenSettings) { Text("Pengaturan") }
+            }
         }
+
+        // v2 — ambil video dari YouTube tanpa download utuh.
+        item { YouTubeSection(viewModel = viewModel) }
 
         if (videoUri != null) {
             item {
@@ -92,6 +110,95 @@ fun HomeScreen(
             }
         }
         items(clips) { clip -> ClipRow(clip = clip, onShare = { viewModel.shareClip(context, clip) }) }
+    }
+}
+
+/**
+ * Bagian YouTube v2: tempel link -> ambil info -> pilih kualitas ->
+ * download audio saja -> video siap dianalisis.
+ * Video utuh TIDAK PERNAH diunduh; saat export, Transformer hanya
+ * mengambil byte rentang klip dari stream yang dipilih.
+ */
+@Composable
+private fun YouTubeSection(viewModel: AppViewModel) {
+    val context = LocalContext.current
+    val ytState by viewModel.youtubeState.collectAsState()
+    var linkText by remember { mutableStateOf("") }
+    var selectedQuality by remember { mutableStateOf<YouTubeQuality?>(null) }
+
+    val info = (ytState as? YouTubeFetchState.Ready)?.info
+    // Setiap info baru datang, pilih kualitas tertinggi sebagai default.
+    LaunchedEffect(info) { selectedQuality = info?.qualities?.firstOrNull() }
+
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Dari YouTube", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Tempel link video YouTube. Info video diambil dulu tanpa download, " +
+                    "lalu kamu pilih kualitasnya.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            OutlinedTextField(
+                value = linkText,
+                onValueChange = { linkText = it },
+                label = { Text("Link YouTube") },
+                placeholder = { Text("https://www.youtube.com/watch?v=...") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = { viewModel.fetchYouTubeInfo(linkText) },
+                enabled = linkText.isNotBlank() && ytState !is YouTubeFetchState.Loading,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Ambil Info Video") }
+
+            when (val state = ytState) {
+                is YouTubeFetchState.Loading -> {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text("Mengambil info video...")
+                }
+                is YouTubeFetchState.Failed -> {
+                    Text(state.message, color = MaterialTheme.colorScheme.error)
+                }
+                is YouTubeFetchState.Downloading -> {
+                    LinearProgressIndicator(
+                        progress = { state.progress },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Mengunduh audio... ${(state.progress * 100).toInt()}%")
+                }
+                is YouTubeFetchState.Ready -> {
+                    val video = state.info
+                    Text(video.title, style = MaterialTheme.typography.titleSmall)
+                    if (video.uploader.isNotBlank()) Text("oleh ${video.uploader}")
+                    Text("Durasi: ${formatDuration(video.durationMs)}")
+                    Text("Pilih kualitas (video+audio):")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        video.qualities.forEach { quality ->
+                            FilterChip(
+                                selected = selectedQuality == quality,
+                                onClick = { selectedQuality = quality },
+                                label = { Text(quality.label) }
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            selectedQuality?.let { viewModel.prepareYouTubeVideo(context, it) }
+                        },
+                        enabled = selectedQuality != null,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Download Audio & Siapkan Video") }
+                    Text(
+                        "Yang diunduh hanya trek audionya (kecil, untuk analisis). " +
+                            "Video utuh tidak diunduh — klip yang dipilih nanti " +
+                            "diambil langsung dari stream saat export.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                is YouTubeFetchState.Idle -> Unit
+            }
+        }
     }
 }
 

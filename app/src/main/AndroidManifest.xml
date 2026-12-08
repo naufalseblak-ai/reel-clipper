@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- v2: ambil info YouTube, download audio, dan panggil Gemini API -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Memilih video dari galeri -->
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission

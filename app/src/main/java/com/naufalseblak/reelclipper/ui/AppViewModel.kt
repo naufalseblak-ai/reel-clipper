@@ -11,13 +11,27 @@ import androidx.lifecycle.viewModelScope
 import com.naufalseblak.reelclipper.export.ClipExporter
 import com.naufalseblak.reelclipper.model.ClipCategory
 import com.naufalseblak.reelclipper.model.ClipItem
+import com.naufalseblak.reelclipper.model.ExportOptions
+import com.naufalseblak.reelclipper.model.OutputRatio
+import com.naufalseblak.reelclipper.model.SubtitleEntry
+import com.naufalseblak.reelclipper.model.SubtitleStyle
 import com.naufalseblak.reelclipper.model.ViralProgress
+import com.naufalseblak.reelclipper.model.WatermarkConfig
+import com.naufalseblak.reelclipper.settings.ApiKeyStore
+import com.naufalseblak.reelclipper.subtitle.AudioSegmentExtractor
+import com.naufalseblak.reelclipper.subtitle.GeminiSubtitleService
 import com.naufalseblak.reelclipper.viral.ViralClipFinder
+import com.naufalseblak.reelclipper.youtube.YouTubeFetchState
+import com.naufalseblak.reelclipper.youtube.YouTubeQuality
+import com.naufalseblak.reelclipper.youtube.YouTubeRepository
+import com.naufalseblak.reelclipper.youtube.YouTubeVideoInfo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 class AppViewModel : ViewModel() {
 
@@ -46,12 +60,48 @@ class AppViewModel : ViewModel() {
     private val _pendingTrim = MutableStateFlow<Pair<Long, Long>?>(null)
     val pendingTrim: StateFlow<Pair<Long, Long>?> = _pendingTrim.asStateFlow()
 
+    // ---------------------------------------------------------------
+    // v2 — YouTube (tanpa download video utuh)
+    // ---------------------------------------------------------------
+
+    private val _youtubeState = MutableStateFlow<YouTubeFetchState>(YouTubeFetchState.Idle)
+    val youtubeState: StateFlow<YouTubeFetchState> = _youtubeState.asStateFlow()
+
+    /**
+     * File audio lokal (hanya untuk sumber YouTube): trek audio yang
+     * diunduh untuk analisis klip viral + subtitle. Null untuk galeri.
+     * Kalau ini tidak null, sumber video adalah URL stream YouTube.
+     */
+    private val _audioUri = MutableStateFlow<Uri?>(null)
+    val audioUri: StateFlow<Uri?> = _audioUri.asStateFlow()
+
+    val isYouTubeSource: Boolean get() = _audioUri.value != null
+
+    // ---------------------------------------------------------------
+    // v2 — Pilihan export (rasio, watermark) + subtitle Gemini
+    // ---------------------------------------------------------------
+
+    private val _exportOptions = MutableStateFlow(ExportOptions())
+    val exportOptions: StateFlow<ExportOptions> = _exportOptions.asStateFlow()
+
+    private val _subtitleEntries = MutableStateFlow<List<SubtitleEntry>>(emptyList())
+    val subtitleEntries: StateFlow<List<SubtitleEntry>> = _subtitleEntries.asStateFlow()
+
+    private val _subtitleStatus = MutableStateFlow("")
+    val subtitleStatus: StateFlow<String> = _subtitleStatus.asStateFlow()
+
+    private val _hasGeminiKey = MutableStateFlow(false)
+    val hasGeminiKey: StateFlow<Boolean> = _hasGeminiKey.asStateFlow()
+
     private var clipCounter = 0
 
     fun setVideo(context: Context, uri: Uri, name: String) {
         _videoUri.value = uri
         _videoName.value = name
         _videoDurationMs.value = getDurationMs(context, uri)
+        _audioUri.value = null
+        _subtitleEntries.value = emptyList()
+        _subtitleStatus.value = ""
         _viralProgress.value = null
         _pendingTrim.value = null
     }
@@ -66,6 +116,142 @@ class AppViewModel : ViewModel() {
         return value
     }
 
+    // ---------------------------------------------------------------
+    // YouTube v2
+    // ---------------------------------------------------------------
+
+    /** Ambil info video dari link (judul, durasi, kualitas) — tanpa download video. */
+    fun fetchYouTubeInfo(url: String) {
+        viewModelScope.launch {
+            _youtubeState.value = YouTubeFetchState.Loading
+            try {
+                val info = YouTubeRepository.fetchInfo(url)
+                _youtubeState.value = YouTubeFetchState.Ready(info)
+            } catch (e: Exception) {
+                _youtubeState.value = YouTubeFetchState.Failed(
+                    e.message ?: "Link tidak bisa dibaca. Pastikan link YouTube valid."
+                )
+            }
+        }
+    }
+
+    /**
+     * Setelah user pilih kualitas: download HANYA trek audio (kecil),
+     * lalu jadikan URL stream kualitas itu sebagai sumber video.
+     * Video utuh TIDAK PERNAH diunduh — saat export, Transformer hanya
+     * mengambil byte rentang klip lewat HTTP Range.
+     */
+    fun prepareYouTubeVideo(context: Context, quality: YouTubeQuality) {
+        val info = (_youtubeState.value as? YouTubeFetchState.Ready)?.info ?: return
+        viewModelScope.launch {
+            _youtubeState.value = YouTubeFetchState.Downloading(0f)
+            try {
+                val audioFile = YouTubeRepository.downloadAudio(
+                    context, info.audioUrl, info.audioItag
+                ) { p -> _youtubeState.value = YouTubeFetchState.Downloading(p) }
+                setYouTubeVideo(info, quality, audioFile)
+                _youtubeState.value = YouTubeFetchState.Ready(info)
+                _statusMessage.value =
+                    "Siap: ${info.title} (${formatDuration(info.durationMs)}). " +
+                        "Audio sudah diunduh untuk analisis, videonya tidak diunduh utuh."
+            } catch (e: Exception) {
+                _youtubeState.value = YouTubeFetchState.Failed(
+                    "Download audio gagal: ${e.message ?: "coba lagi"}"
+                )
+            }
+        }
+    }
+
+    private fun setYouTubeVideo(info: YouTubeVideoInfo, quality: YouTubeQuality, audioFile: File) {
+        _videoUri.value = Uri.parse(quality.url)
+        _videoName.value = info.title
+        _videoDurationMs.value = info.durationMs
+        _audioUri.value = Uri.fromFile(audioFile)
+        _subtitleEntries.value = emptyList()
+        _subtitleStatus.value = ""
+        _viralProgress.value = null
+        _pendingTrim.value = null
+    }
+
+    // ---------------------------------------------------------------
+    // Pilihan export v2
+    // ---------------------------------------------------------------
+
+    fun updateExportOptions(options: ExportOptions) {
+        _exportOptions.value = options
+    }
+
+    fun updateRatio(ratio: OutputRatio) {
+        _exportOptions.value = _exportOptions.value.copy(ratio = ratio)
+    }
+
+    fun updateWatermark(config: WatermarkConfig) {
+        _exportOptions.value = _exportOptions.value.copy(watermark = config)
+    }
+
+    fun updateSubtitleStyle(style: SubtitleStyle) {
+        _exportOptions.value = _exportOptions.value.copy(subtitleStyle = style)
+    }
+
+    fun clearSubtitles() {
+        _subtitleEntries.value = emptyList()
+        _subtitleStatus.value = ""
+    }
+
+    fun refreshGeminiKey(context: Context) {
+        _hasGeminiKey.value = ApiKeyStore.hasKey(context)
+    }
+
+    /** Opsi export lengkap: pilihan user + subtitle yang sudah dibuat (kalau ada). */
+    private fun currentExportOptions(): ExportOptions =
+        _exportOptions.value.copy(subtitles = _subtitleEntries.value)
+
+    // ---------------------------------------------------------------
+    // Subtitle Gemini v2
+    // ---------------------------------------------------------------
+
+    /**
+     * Buat subtitle untuk rentang [startMs, endMs) (biasanya rentang klip
+     * yang sedang diedit). Audio dipotong dulu dari sumber (video galeri
+     * atau file audio YouTube), lalu dikirim ke Gemini.
+     * Kalau API key belum diisi, beri pesan dan jangan panggil Gemini.
+     */
+    fun generateSubtitles(context: Context, startMs: Long, endMs: Long) {
+        viewModelScope.launch {
+            val key = ApiKeyStore.getKey(context)
+            if (key == null) {
+                _subtitleStatus.value = "Isi API key Gemini dulu di Pengaturan."
+                return@launch
+            }
+            val sourceUri = _audioUri.value ?: _videoUri.value ?: return@launch
+            _subtitleStatus.value = "Menyiapkan audio klip..."
+            val audioFile = withContext(Dispatchers.IO) {
+                AudioSegmentExtractor.extract(context, sourceUri, startMs, endMs)
+            }
+            if (audioFile == null) {
+                _subtitleStatus.value = "Gagal mengambil audio untuk subtitle."
+                return@launch
+            }
+            _subtitleStatus.value = "Meminta subtitle ke Gemini..."
+            when (val result = GeminiSubtitleService.generateSubtitles(key, audioFile)) {
+                is GeminiSubtitleService.Result.Success -> {
+                    _subtitleEntries.value = result.entries
+                    _subtitleStatus.value =
+                        "Subtitle siap: ${result.entries.size} baris. " +
+                            "Subtitle akan dibakar saat export."
+                }
+                is GeminiSubtitleService.Result.Failure -> {
+                    _subtitleStatus.value = "Subtitle gagal: ${result.message}"
+                }
+            }
+            try { audioFile.delete() } catch (_: Exception) { }
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Export (v1, dengan opsi v2)
+    // ---------------------------------------------------------------
+
     /** Export satu rentang sebagai klip. */
     fun exportRange(context: Context, startMs: Long, endMs: Long) {
         val uri = _videoUri.value ?: return
@@ -73,9 +259,9 @@ class AppViewModel : ViewModel() {
             _exportProgress.value = 0f
             _statusMessage.value = "Mengekspor klip..."
             val name = nextClipName()
-            val out = ClipExporter.exportClip(context, uri, startMs, endMs, name) { p ->
-                _exportProgress.value = p
-            }
+            val out = ClipExporter.exportClip(
+                context, uri, startMs, endMs, name, currentExportOptions()
+            ) { p -> _exportProgress.value = p }
             _exportProgress.value = null
             _statusMessage.value = if (out != null) "Klip tersimpan: $name" else "Export gagal, coba lagi"
             if (out != null) refreshClips(context)
@@ -93,9 +279,9 @@ class AppViewModel : ViewModel() {
                 val clipEnd = minOf(cursor + chunkMs, endMs)
                 _statusMessage.value = "Mengekspor klip $index dari $total..."
                 val name = nextClipName()
-                val out = ClipExporter.exportClip(context, uri, cursor, clipEnd, name) { p ->
-                    _exportProgress.value = p
-                }
+                val out = ClipExporter.exportClip(
+                    context, uri, cursor, clipEnd, name, currentExportOptions()
+                ) { p -> _exportProgress.value = p }
                 if (out == null) {
                     _statusMessage.value = "Export berhenti di klip $index"
                     _exportProgress.value = null
@@ -120,13 +306,24 @@ class AppViewModel : ViewModel() {
      * Jalankan pencari klip viral dengan kategori yang dipilih user.
      * Kategori WAJIB dipilih di layar — HUMOR memakai logika tawa + mundur
      * cari setup, SERIUS memakai kata kunci user, OTOMATIS memakai skor lama.
+     *
+     * Sumber YouTube: analisis memakai file AUDIO yang sudah diunduh
+     * (tanpa video utuh), jadi tanpa skor gerakan. Sumber galeri: seperti v1.
      */
     fun findViralClips(context: Context, category: ClipCategory, keywords: List<String>) {
         val uri = _videoUri.value ?: return
         viewModelScope.launch {
             _viralProgress.value = ViralProgress.Analyzing("Mulai menganalisis...")
-            val candidates = ViralClipFinder().findCandidates(context, uri, category, keywords) { message ->
-                _viralProgress.value = ViralProgress.Analyzing(message)
+            val finder = ViralClipFinder()
+            val audioUri = _audioUri.value
+            val candidates = if (audioUri != null) {
+                finder.findCandidatesAudioOnly(
+                    context, audioUri, category, keywords, _videoDurationMs.value
+                ) { message -> _viralProgress.value = ViralProgress.Analyzing(message) }
+            } else {
+                finder.findCandidates(context, uri, category, keywords) { message ->
+                    _viralProgress.value = ViralProgress.Analyzing(message)
+                }
             }
             _viralProgress.value = if (candidates.isEmpty()) {
                 ViralProgress.Failed(

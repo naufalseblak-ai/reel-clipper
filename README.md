@@ -108,12 +108,38 @@ Alasan skor ditampilkan dalam bahasa Indonesia yang sederhana, contoh:
 - Export memakai Media3 Transformer (gratis, bawaan ekosistem Android).
   Tidak ada FFmpeg binary dan tidak ada library berbayar.
 
+## v2 — YouTube, rasio, watermark, subtitle (baru)
+
+- **YouTube ala Opus Clip (tanpa download video utuh):** tempel link di Home →
+  app ambil info video (judul, durasi, pilihan kualitas) tanpa download →
+  pilih kualitas → app download HANYA trek audio (kecil, untuk analisis) →
+  cari klip viral dari audio itu → saat export, Transformer membaca stream
+  progresif dan hanya mengambil byte rentang klip (HTTP Range + clipping).
+  Video YouTube TIDAK PERNAH diunduh utuh. Pakai NewPipeExtractor
+  (open-source, tanpa API key) via JitPack.
+- **Rasio output:** 9:16 (default, Reels) atau 16:9, dipilih di Editor. Crop
+  menyesuaikan dua arah (potong kiri-kanan atau atas-bawah).
+- **Watermark:** Mati / Tulisan / Logo / Tulisan+Logo. Tulisan: ketik teks,
+  pilih font bawaan dan warna; Logo: pilih gambar dari galeri. Posisi:
+  kanan atas / kanan bawah. Dibakar ke video saat export (Media3 Overlay).
+- **Subtitle otomatis (Gemini):** masukkan API key Google AI Studio (gratis)
+  di Pengaturan — key tersimpan terenkripsi HANYA di HP (EncryptedShared-
+  Preferences), tidak pernah di-hardcode/commit. Tombol "Buat Subtitle"
+  di Editor mengirim potongan audio klip ke Gemini dan meminta SRT Bahasa
+  Indonesia, lalu subtitle dibakar ke video saat export. Gaya subtitle
+  (font, warna, ukuran, posisi) bisa dipilih. Tanpa key, fitur ini nonaktif
+  tapi aplikasi tetap jalan normal.
+- **Pencari klip viral tetap 100% on-device** (mode Humor / Serius / Otomatis),
+  tanpa API key. Untuk sumber YouTube, analisis memakai audio saja.
+
 ## Teknologi
 - Kotlin + Jetpack Compose
 - Media3 ExoPlayer (preview) dan Media3 Transformer (trim/export)
 - `MediaExtractor` / `MediaCodec` (analisis audio)
 - `MediaMetadataRetriever` (analisis visual)
 - `SpeechRecognizer` (transkrip opsional, bahasa Indonesia)
+- NewPipeExtractor + OkHttp (info & audio YouTube, tanpa API key)
+- Gemini API via OkHttp (subtitle, butuh API key milik user)
 - minSdk 26, targetSdk 34, tanpa dependensi berbayar
 
 ## Cara build
@@ -132,6 +158,8 @@ menjalankan perintah `gradle` langsung, bukan `./gradlew`.
 - `RECORD_AUDIO` — hanya dipakai saat proses transkrip (SpeechRecognizer
   mendengarkan audio video yang sedang diputar); tidak ada rekaman yang
   disimpan atau dikirim ke mana pun
+- `INTERNET` — info & audio YouTube (NewPipeExtractor/OkHttp) dan subtitle
+  Gemini; pencari klip viral tetap bekerja offline untuk video galeri
 
 ## Lisensi
 MIT — bebas dipakai dan diubah.

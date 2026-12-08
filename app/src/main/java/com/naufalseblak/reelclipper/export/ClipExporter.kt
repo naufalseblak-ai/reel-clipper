@@ -1,5 +1,7 @@
 package com.naufalseblak.reelclipper.export
 
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
 import android.content.ContentValues
 import android.content.Context
 import android.media.MediaMetadataRetriever
@@ -9,10 +11,12 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem.ClippingConfiguration
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.effect.Crop
+import androidx.media3.effect.OverlayEffect
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
@@ -20,6 +24,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import com.naufalseblak.reelclipper.model.ExportOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -30,8 +35,14 @@ import kotlin.coroutines.resume
  * Export klip dengan Media3 Transformer — gratis, tanpa FFmpeg binary.
  *
  * - Trim ke rentang [startMs, endMs)
- * - Crop tengah ke vertikal 9:16 (supaya pas untuk Reels)
+ * - Crop ke rasio pilihan ([ExportOptions.ratio], default 9:16 untuk Reels)
+ * - Watermark (tulisan/logo) dan subtitle dibakar ke video (Media3 OverlayEffect)
  * - Simpan ke galeri: Movies/ReelClipper
+ *
+ * Sumber video boleh file lokal (galeri) ATAU URL stream jarak jauh
+ * (YouTube, v2): Transformer membaca stream progresif lewat HTTP dan —
+ * berkat ClippingConfiguration — hanya mengambil byte yang mencakup
+ * rentang klip. Video YouTube TIDAK PERNAH diunduh utuh.
  *
  * Alur file: Transformer menulis ke file cache dulu (ia butuh path file),
  * setelah selesai file disalin ke entri MediaStore tujuan.
@@ -41,6 +52,7 @@ object ClipExporter {
     /**
      * Export satu klip. Kembalikan Uri hasil di MediaStore, atau null kalau gagal.
      * [onProgress] dipanggil dengan 0f..1f selama export berjalan.
+     * [options] berisi rasio, watermark, dan subtitle (default = perilaku v1).
      */
     suspend fun exportClip(
         context: Context,
@@ -48,11 +60,12 @@ object ClipExporter {
         startMs: Long,
         endMs: Long,
         fileName: String,
+        options: ExportOptions = ExportOptions(),
         onProgress: (Float) -> Unit
     ): Uri? = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { cont ->
             val cacheFile = File(context.cacheDir, "export_${System.currentTimeMillis()}.mp4")
-            val crop = verticalCrop(context, sourceUri)
+            val crop = cropForRatio(context, sourceUri, options.ratio.ratio)
             val mediaItem = MediaItem.Builder()
                 .setUri(sourceUri)
                 .setClippingConfiguration(
@@ -62,9 +75,19 @@ object ClipExporter {
                         .build()
                 )
                 .build()
+
+            // Efek video: crop dulu, lalu overlay (watermark + subtitle).
+            // OverlayEffect harus jadi satu effect; daftar overlay kosong
+            // berarti tidak ada watermark/subtitle.
+            val videoEffects = mutableListOf<Effect>()
+            crop?.let { videoEffects.add(it) }
+            val overlays = VideoOverlays.buildOverlays(context, options)
+            if (overlays.isNotEmpty()) videoEffects.add(OverlayEffect(overlays))
+
             val edited = EditedMediaItem.Builder(mediaItem)
-                .setEffects(Effects(emptyList(), listOfNotNull(crop)))
+                .setEffects(Effects(emptyList(), videoEffects))
                 .build()
+
             var finished = false
             val handler = Handler(Looper.getMainLooper())
             lateinit var transformer: Transformer
@@ -117,20 +140,31 @@ object ClipExporter {
         }
     }
 
-    /** Crop tengah ke rasio 9:16. Kalau video sudah vertikal, tidak di-crop. */
-    private fun verticalCrop(context: Context, uri: Uri): Crop? {
+    /**
+     * Crop tengah ke rasio target ([OutputRatio.ratio]).
+     * - Video lebih lebar dari target (mis. 16:9 ke 9:16): potong kiri-kanan.
+     * - Video lebih tinggi dari target (mis. vertikal ke 16:9): potong atas-bawah.
+     * - Sudah sama: tidak di-crop (null).
+     */
+    private fun cropForRatio(context: Context, uri: Uri, targetRatio: Float): Crop? {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, uri)
             val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toFloatOrNull()
             val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toFloatOrNull()
             if (w == null || h == null || w <= 0 || h <= 0) return null
-            val targetRatio = 9f / 16f
             val ratio = w / h
-            if (ratio <= targetRatio) return null // sudah vertikal / lebih sempit
-            // Potong kiri-kanan supaya rasio jadi 9:16.
-            val cropFraction = (1f - targetRatio / ratio) / 2f
-            Crop(cropFraction, cropFraction, 0f, 0f)
+            when {
+                ratio > targetRatio -> {
+                    val cropFraction = (1f - targetRatio / ratio) / 2f
+                    Crop(cropFraction, cropFraction, 0f, 0f)
+                }
+                ratio < targetRatio -> {
+                    val cropFraction = (1f - ratio / targetRatio) / 2f
+                    Crop(0f, 0f, cropFraction, cropFraction)
+                }
+                else -> null
+            }
         } catch (e: Exception) {
             null
         } finally {

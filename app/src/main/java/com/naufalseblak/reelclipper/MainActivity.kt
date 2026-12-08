@@ -13,6 +13,7 @@ import androidx.navigation.compose.rememberNavController
 import com.naufalseblak.reelclipper.ui.AppViewModel
 import com.naufalseblak.reelclipper.ui.EditorScreen
 import com.naufalseblak.reelclipper.ui.HomeScreen
+import com.naufalseblak.reelclipper.ui.SettingsScreen
 import com.naufalseblak.reelclipper.ui.ViralScreen
 import com.naufalseblak.reelclipper.ui.theme.ReelClipperTheme
 
@@ -35,11 +36,19 @@ class MainActivity : ComponentActivity() {
                             HomeScreen(
                                 viewModel = viewModel,
                                 onOpenEditor = { navController.navigate("editor") },
-                                onOpenViral = { navController.navigate("viral") }
+                                onOpenViral = { navController.navigate("viral") },
+                                onOpenSettings = { navController.navigate("settings") }
                             )
                         }
                         composable("editor") {
                             EditorScreen(
+                                viewModel = viewModel,
+                                onBack = { navController.popBackStack() },
+                                onOpenSettings = { navController.navigate("settings") }
+                            )
+                        }
+                        composable("settings") {
+                            SettingsScreen(
                                 viewModel = viewModel,
                                 onBack = { navController.popBackStack() }
                             )
@@ -63,5 +72,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshClips(this)
+        viewModel.refreshGeminiKey(this)
     }
 }
