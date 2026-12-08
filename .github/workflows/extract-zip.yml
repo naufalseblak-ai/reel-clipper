@@ -8,6 +8,7 @@ name: Extract project zip
 # tidak menyentuh file workflow apa pun. Kalau zip sudah tidak ada,
 # workflow ini langsung berhenti (exit 0) dan tidak berbuat apa-apa.
 # Setelah extract berhasil, android.yml dibuat terpisah lewat web GitHub.
+
 on:
   push:
     branches: [main]
@@ -37,7 +38,7 @@ jobs:
           # JANGAN ikut push android.yml: GITHUB_TOKEN tidak boleh
           # membuat/mengubah file workflow. File itu dibuat terpisah
           # lewat web GitHub setelah extract berhasil.
-          rm -f .github/workflows/android.yml
+          git ls-files --error-unmatch .github/workflows/android.yml >/dev/null 2>&1 || rm -f .github/workflows/android.yml
           # JANGAN hapus extract-zip.yml ini: menghapus file workflow
           # juga akan ditolak saat push. File ini jadi tidak aktif
           # setelah zip tidak ada (lihat cek di atas).
