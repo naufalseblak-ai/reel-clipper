@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.naufalseblak.reelclipper.BuildConfig
 import com.naufalseblak.reelclipper.model.ClipItem
 import com.naufalseblak.reelclipper.youtube.YouTubeFetchState
 import com.naufalseblak.reelclipper.youtube.YouTubeQuality
@@ -65,11 +66,18 @@ fun HomeScreen(
         item {
             Text("ReelClipper", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "Tempel link YouTube atau pilih video dari galeri, lalu cari klip " +
-                    "viralnya. Video YouTube tidak diunduh utuh — analisis pakai audio " +
-                    "saja, baru klip yang dipilih yang diambil.",
+                "Potong video YouTube jadi klip Reels 9:16 — cari momen viralnya, " +
+                    "tambah subtitle, export siap upload.",
                 style = MaterialTheme.typography.bodyMedium
             )
+            Spacer(Modifier.height(8.dp))
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("1. Tempel link YouTube, ambil info video", style = MaterialTheme.typography.bodyMedium)
+                    Text("2. Cari klip viral pakai Gemini", style = MaterialTheme.typography.bodyMedium)
+                    Text("3. Edit 9:16, tambah subtitle, export", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
@@ -110,6 +118,13 @@ fun HomeScreen(
             }
         }
         items(clips) { clip -> ClipRow(clip = clip, onShare = { viewModel.shareClip(context, clip) }) }
+        item {
+            Text(
+                "ReelClipper v${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

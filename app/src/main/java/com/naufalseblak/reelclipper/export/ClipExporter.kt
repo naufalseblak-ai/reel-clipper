@@ -207,7 +207,15 @@ object ClipExporter {
                 val windowStart = faceCenter?.let { center ->
                     (center.first - kept / 2f).coerceIn(0f, 1f - kept)
                 } ?: (1f - kept) / 2f
-                Crop(windowStart, 1f - kept - windowStart, 0f, 0f)
+                // PENTING: Crop memakai koordinat NDC (-1..1), BUKAN fraksi
+                // 0..1. Kode lama mengirim fraksi langsung (mis. 0.34, 0.34,
+                // 0, 0) — itu jendela kosong (kiri == kanan, bawah == atas),
+                // jadi crop TIDAK PERNAH bekerja dan semua export tetap 16:9.
+                // Fraksi [windowStart, windowStart + kept] -> NDC
+                // [-1 + 2*windowStart, -1 + 2*(windowStart + kept)].
+                val left = -1f + 2f * windowStart
+                val right = -1f + 2f * (windowStart + kept)
+                Crop(left, right, -1f, 1f)
             }
             ratio < targetRatio -> {
                 // Potong atas-bawah: pertahankan fraksi tinggi = ratio / targetRatio.
@@ -215,7 +223,9 @@ object ClipExporter {
                 val windowStart = faceCenter?.let { center ->
                     (center.second - kept / 2f).coerceIn(0f, 1f - kept)
                 } ?: (1f - kept) / 2f
-                Crop(0f, 0f, windowStart, 1f - kept - windowStart)
+                val bottom = -1f + 2f * windowStart
+                val top = -1f + 2f * (windowStart + kept)
+                Crop(-1f, 1f, bottom, top)
             }
             else -> null
         }

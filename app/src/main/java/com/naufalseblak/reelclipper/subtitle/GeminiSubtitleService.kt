@@ -114,6 +114,85 @@ object GeminiSubtitleService {
             }
         }
 
+    /**
+     * Subtitle TANPA download audio: kirim link YouTube langsung ke Gemini
+     * (file_data, sama seperti pencari klip) dan minta SRT untuk rentang
+     * [startMs, endMs). Timestamp SRT relatif terhadap awal rentang.
+     * Dipakai untuk sumber YouTube; tanpa key jangan panggil.
+     * Kalau gagal, pemanggil jatuh kembali ke jalur audio.
+     */
+    suspend fun generateSubtitlesFromUrl(
+        apiKey: String,
+        youtubeUrl: String,
+        startMs: Long,
+        endMs: Long
+    ): Result = withContext(Dispatchers.IO) {
+        try {
+            val startSec = startMs / 1000.0
+            val endSec = endMs / 1000.0
+            val prompt = "Transkripsikan ucapan dalam video YouTube ini dari detik " +
+                "$startSec sampai detik $endSec menjadi subtitle Bahasa Indonesia " +
+                "format SRT. Aturan: setiap subtitle maksimal 2 baris teks, durasi " +
+                "tiap subtitle 1 sampai 6 detik, timestamp format jam:menit:detik," +
+                "milidetik (contoh 00:00:01,000 --> 00:00:04,500), dan timestamp " +
+                "dimulai dari 00:00:00,000 yaitu awal rentang ini (detik $startSec " +
+                "di video). Bagian tanpa ucapan jangan dibuatkan subtitle. Tulis " +
+                "HANYA blok SRT di dalam ```srt ... ```, tanpa penjelasan lain."
+
+            val filePart = JSONObject().put(
+                "fileData",
+                JSONObject()
+                    .put("fileUri", youtubeUrl)
+                    .put("mimeType", "video/*")
+            )
+            val textPart = JSONObject().put("text", prompt)
+            val contents = JSONArray().put(
+                JSONObject().put("parts", JSONArray().put(filePart).put(textPart))
+            )
+            val bodyJson = JSONObject()
+                .put("contents", contents)
+                .put(
+                    "generationConfig",
+                    JSONObject()
+                        .put("temperature", 0.2)
+                        .put("maxOutputTokens", 8192)
+                )
+
+            val request = Request.Builder()
+                .url(ENDPOINT)
+                .header("x-goog-api-key", apiKey)
+                .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext Result.Failure(
+                        "Gemini error HTTP ${response.code}: ${extractErrorMessage(raw)}"
+                    )
+                }
+                val reply = JSONObject(raw)
+                    .getJSONArray("candidates")
+                    .getJSONObject(0)
+                    .getJSONObject("content")
+                    .getJSONArray("parts")
+                    .getJSONObject(0)
+                    .getString("text")
+                val entries = SrtParser.parse(extractSrtBlock(reply))
+                if (entries.isEmpty()) {
+                    Result.Failure(
+                        "Gemini tidak mengembalikan subtitle. " +
+                            "Mungkin rentang ini tidak ada ucapan yang jelas."
+                    )
+                } else {
+                    Result.Success(entries)
+                }
+            }
+        } catch (e: Exception) {
+            Result.Failure(e.message ?: "Gagal menghubungi Gemini.")
+        }
+    }
+
     /** Ambil isi blok ```srt ... ```, atau seluruh teks kalau tidak ada blok kode. */
     internal fun extractSrtBlock(text: String): String {
         val srtBlock = Regex("```srt\\s*(.*?)```", RegexOption.DOT_MATCHES_ALL)

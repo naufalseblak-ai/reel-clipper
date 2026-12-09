@@ -12,8 +12,8 @@ android {
         applicationId = "com.naufalseblak.reelclipper"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 33
+        versionName = "1.0.33"
     }
 
     buildTypes {

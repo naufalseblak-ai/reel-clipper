@@ -247,6 +247,32 @@ class AppViewModel : ViewModel() {
                 _subtitleStatus.value = "Isi API key Gemini dulu di Pengaturan."
                 return@launch
             }
+            // YouTube: kirim link langsung ke Gemini — TANPA download audio.
+            // (Dulu: download audio utuh dulu, itu yang bikin lama.)
+            if (isYouTubeSource) {
+                val info = (_youtubeState.value as? YouTubeFetchState.Ready)?.info
+                val ytUrl = info?.url
+                if (ytUrl != null) {
+                    _subtitleStatus.value = "Meminta subtitle ke Gemini (langsung dari link)..."
+                    when (val result = GeminiSubtitleService.generateSubtitlesFromUrl(
+                        key, ytUrl, startMs, endMs
+                    )) {
+                        is GeminiSubtitleService.Result.Success -> {
+                            _subtitleEntries.value = result.entries
+                            _subtitleStatus.value =
+                                "Subtitle siap: ${result.entries.size} baris. " +
+                                    "Subtitle akan dibakar saat export."
+                            return@launch
+                        }
+                        is GeminiSubtitleService.Result.Failure -> {
+                            // Gagal via link (mis. video tidak publik / kuota
+                            // YouTube Gemini habis) — jatuh ke jalur audio.
+                            _subtitleStatus.value =
+                                "Subtitle via link gagal, coba lewat audio..."
+                        }
+                    }
+                }
+            }
             if (isYouTubeSource && _audioUri.value == null) {
                 _subtitleStatus.value = "Mengunduh audio untuk subtitle... 0%"
                 val downloaded = ensureYouTubeAudio(context) { p ->
