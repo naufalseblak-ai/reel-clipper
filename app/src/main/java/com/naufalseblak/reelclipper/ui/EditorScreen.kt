@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem.ClippingConfiguration
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.ExoPlayer
@@ -126,6 +127,9 @@ fun EditorScreen(viewModel: AppViewModel, onBack: () -> Unit, onOpenSettings: ()
                         PlayerView(ctx).apply {
                             this.player = player
                             useController = true
+                            // Isi kotak preview sampai penuh (crop tengah) supaya
+                            // preview sama dengan hasil export yang di-crop.
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                         }
                     },
                     modifier = Modifier.fillMaxWidth().aspectRatio(options.ratio.ratio)

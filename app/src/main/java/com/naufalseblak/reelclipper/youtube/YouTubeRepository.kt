@@ -34,7 +34,14 @@ data class YouTubeVideoInfo(
     /** URL stream audio saja (untuk analisis + subtitle, jauh lebih kecil). */
     val audioUrl: String,
     /** Itag audio (140 = m4a/AAC; dipakai untuk ekstensi file). */
-    val audioItag: Int
+    val audioItag: Int,
+    /**
+     * Rasio aspek video (lebar/tinggi, mis. 1.78 untuk 16:9), dari stream
+     * video resolusi tertinggi. Dipakai untuk crop saat export, karena
+     * MediaMetadataRetriever tidak bisa membaca dimensi dari manifest HLS.
+     * Null kalau tidak ada stream video berdimensi.
+     */
+    val aspectRatio: Float? = null
 )
 
 /** Status pengambilan info/download YouTube di layar. */
@@ -126,6 +133,14 @@ object YouTubeRepository {
         }
 
         val audio = pickAudioStream(info.audioStreams)
+        // Rasio aspek dari stream video resolusi tertinggi (video-only
+        // DASH pun punya width/height). Ini satu-satunya sumber dimensi
+        // yang bisa diandalkan untuk video HLS — MediaMetadataRetriever
+        // tidak bisa membaca dimensi dari manifest HLS.
+        val bestVideo = info.videoStreams
+            .filter { it.width > 0 && it.height > 0 }
+            .maxByOrNull { it.width * it.height }
+        val aspectRatio = bestVideo?.let { it.width.toFloat() / it.height }
         YouTubeVideoInfo(
             url = cleanUrl,
             title = title,
@@ -133,7 +148,8 @@ object YouTubeRepository {
             durationMs = durationMs,
             qualities = qualities,
             audioUrl = audio.content,
-            audioItag = audio.itag
+            audioItag = audio.itag,
+            aspectRatio = aspectRatio
         )
     }
 

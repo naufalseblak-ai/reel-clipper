@@ -82,6 +82,8 @@ class AppViewModel : ViewModel() {
 
     private val _isYouTubeSource = MutableStateFlow(false)
     val isYouTubeSource: Boolean get() = _isYouTubeSource.value
+    /** Rasio aspek sumber video YouTube (null untuk galeri / belum diketahui). */
+    private val _sourceAspectRatio = MutableStateFlow<Float?>(null)
 
     // ---------------------------------------------------------------
     // v2 — Pilihan export (rasio, watermark) + subtitle Gemini
@@ -108,6 +110,7 @@ class AppViewModel : ViewModel() {
         _videoDurationMs.value = getDurationMs(context, uri)
         _audioUri.value = null
         _isYouTubeSource.value = false
+        _sourceAspectRatio.value = null
         _subtitleEntries.value = emptyList()
         _subtitleStatus.value = ""
         _viralProgress.value = null
@@ -163,6 +166,7 @@ class AppViewModel : ViewModel() {
         _videoUri.value = Uri.parse(quality.url)
         _videoIsHls.value = quality.isHls
         _isYouTubeSource.value = true
+        _sourceAspectRatio.value = info.aspectRatio
         _videoName.value = info.title
         _videoDurationMs.value = info.durationMs
         _audioUri.value = audioFile?.let { Uri.fromFile(it) }
@@ -177,12 +181,16 @@ class AppViewModel : ViewModel() {
      * pencari on-device dan subtitle — pencari Gemini tidak memanggil ini.
      * Mengembalikan Uri file audio, atau null kalau info video / download
      * tidak tersedia. Harus dipanggil dari dalam coroutine.
+     * [onProgress] 0f..1f — dipakai untuk menampilkan progres download.
      */
-    private suspend fun ensureYouTubeAudio(context: Context): Uri? {
+    private suspend fun ensureYouTubeAudio(
+        context: Context,
+        onProgress: (Float) -> Unit = {}
+    ): Uri? {
         _audioUri.value?.let { return it }
         val info = (_youtubeState.value as? YouTubeFetchState.Ready)?.info ?: return null
         return try {
-            val file = YouTubeRepository.downloadAudio(context, info.audioUrl, info.audioItag) { }
+            val file = YouTubeRepository.downloadAudio(context, info.audioUrl, info.audioItag, onProgress)
             Uri.fromFile(file).also { _audioUri.value = it }
         } catch (e: Exception) {
             null
@@ -240,9 +248,15 @@ class AppViewModel : ViewModel() {
                 return@launch
             }
             if (isYouTubeSource && _audioUri.value == null) {
-                _subtitleStatus.value = "Mengunduh audio dulu untuk subtitle..."
-                ensureYouTubeAudio(context) ?: run {
-                    _subtitleStatus.value = "Download audio gagal."
+                _subtitleStatus.value = "Mengunduh audio untuk subtitle... 0%"
+                val downloaded = ensureYouTubeAudio(context) { p ->
+                    _subtitleStatus.value =
+                        "Mengunduh audio untuk subtitle... ${(p * 100).toInt()}%"
+                }
+                if (downloaded == null) {
+                    _subtitleStatus.value =
+                        "Download audio gagal. Link videonya mungkin sudah kedaluwarsa — " +
+                            "ambil info video lagi dari layar utama, lalu coba lagi."
                     return@launch
                 }
             }
@@ -284,10 +298,16 @@ class AppViewModel : ViewModel() {
             val name = nextClipName()
             val out = ClipExporter.exportClip(
                 context, uri, startMs, endMs, name, currentExportOptions(),
-                isHls = _videoIsHls.value
+                isHls = _videoIsHls.value,
+                sourceAspectRatio = _sourceAspectRatio.value
             ) { p -> _exportProgress.value = p }
             _exportProgress.value = null
-            _statusMessage.value = if (out != null) "Klip tersimpan: $name" else "Export gagal, coba lagi"
+            _statusMessage.value = if (out != null) {
+                "Klip tersimpan: $name"
+            } else {
+                "Export gagal. Kalau link videonya sudah lama diambil, ambil info video lagi " +
+                    "dari layar utama lalu export ulang."
+            }
             if (out != null) refreshClips(context)
         }
     }
@@ -305,7 +325,8 @@ class AppViewModel : ViewModel() {
                 val name = nextClipName()
                 val out = ClipExporter.exportClip(
                     context, uri, cursor, clipEnd, name, currentExportOptions(),
-                    isHls = _videoIsHls.value
+                    isHls = _videoIsHls.value,
+                    sourceAspectRatio = _sourceAspectRatio.value
                 ) { p -> _exportProgress.value = p }
                 if (out == null) {
                     _statusMessage.value = "Export berhenti di klip $index"
@@ -343,8 +364,12 @@ class AppViewModel : ViewModel() {
             // belum diunduh, unduh dulu sekarang (bukan di awal).
             var audioUri = _audioUri.value
             if (audioUri == null && isYouTubeSource) {
-                _viralProgress.value = ViralProgress.Analyzing("Mengunduh audio dulu untuk analisis...")
-                audioUri = ensureYouTubeAudio(context)
+                _viralProgress.value = ViralProgress.Analyzing("Mengunduh audio dulu untuk analisis... 0%")
+                audioUri = ensureYouTubeAudio(context) { p ->
+                    _viralProgress.value = ViralProgress.Analyzing(
+                        "Mengunduh audio dulu untuk analisis... ${(p * 100).toInt()}%"
+                    )
+                }
                 if (audioUri == null) {
                     _viralProgress.value = ViralProgress.Failed(
                         "Download audio gagal. Coba lagi, atau pakai cari pakai Gemini."

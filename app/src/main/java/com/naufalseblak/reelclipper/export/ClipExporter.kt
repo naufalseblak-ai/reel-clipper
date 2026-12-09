@@ -63,11 +63,12 @@ object ClipExporter {
         fileName: String,
         options: ExportOptions = ExportOptions(),
         isHls: Boolean = false,
+        sourceAspectRatio: Float? = null,
         onProgress: (Float) -> Unit
     ): Uri? = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { cont ->
             val cacheFile = File(context.cacheDir, "export_${System.currentTimeMillis()}.mp4")
-            val crop = cropForRatio(context, sourceUri, options.ratio.ratio)
+            val crop = cropForRatio(context, sourceUri, options.ratio.ratio, sourceAspectRatio)
             val mediaItemBuilder = MediaItem.Builder().setUri(sourceUri)
             // URL HLS YouTube tidak berakhiran .m3u8, jadi tipe konten harus
             // disebut eksplisit — kalau tidak, ExoPlayer menebak progresif
@@ -151,30 +152,42 @@ object ClipExporter {
      * - Video lebih lebar dari target (mis. 16:9 ke 9:16): potong kiri-kanan.
      * - Video lebih tinggi dari target (mis. vertikal ke 16:9): potong atas-bawah.
      * - Sudah sama: tidak di-crop (null).
+     *
+     * Dimensi dibaca dulu lewat MediaMetadataRetriever (jalan untuk file
+     * lokal / stream progresif). Untuk HLS, retriever tidak bisa membaca
+     * dimensi, jadi pakai [sourceAspectRatio] dari NewPipe (kalau ada).
+     * Kalau keduanya tidak ada, kembalikan null (tidak di-crop).
      */
-    private fun cropForRatio(context: Context, uri: Uri, targetRatio: Float): Crop? {
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(context, uri)
-            val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toFloatOrNull()
-            val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toFloatOrNull()
-            if (w == null || h == null || w <= 0 || h <= 0) return null
-            val ratio = w / h
-            when {
-                ratio > targetRatio -> {
-                    val cropFraction = (1f - targetRatio / ratio) / 2f
-                    Crop(cropFraction, cropFraction, 0f, 0f)
-                }
-                ratio < targetRatio -> {
-                    val cropFraction = (1f - ratio / targetRatio) / 2f
-                    Crop(0f, 0f, cropFraction, cropFraction)
-                }
-                else -> null
+    private fun cropForRatio(
+        context: Context,
+        uri: Uri,
+        targetRatio: Float,
+        sourceAspectRatio: Float? = null
+    ): Crop? {
+        val retrieverRatio = try {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toFloatOrNull()
+                val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toFloatOrNull()
+                if (w != null && h != null && w > 0 && h > 0) w / h else null
+            } finally {
+                try { retriever.release() } catch (_: Exception) { }
             }
         } catch (e: Exception) {
             null
-        } finally {
-            try { retriever.release() } catch (_: Exception) { }
+        }
+        val ratio = retrieverRatio ?: sourceAspectRatio ?: return null
+        return when {
+            ratio > targetRatio -> {
+                val cropFraction = (1f - targetRatio / ratio) / 2f
+                Crop(cropFraction, cropFraction, 0f, 0f)
+            }
+            ratio < targetRatio -> {
+                val cropFraction = (1f - ratio / targetRatio) / 2f
+                Crop(0f, 0f, cropFraction, cropFraction)
+            }
+            else -> null
         }
     }
 
