@@ -64,11 +64,20 @@ object ClipExporter {
         options: ExportOptions = ExportOptions(),
         isHls: Boolean = false,
         sourceAspectRatio: Float? = null,
+        /** Sumber frame untuk deteksi wajah (null = crop tengah saja). */
+        faceSampleUri: Uri? = null,
         onProgress: (Float) -> Unit
     ): Uri? = withContext(Dispatchers.Main) {
+        // Hitung crop dulu di IO: baca dimensi + deteksi wajah itu berat
+        // (apalagi dari URL jarak jauh) dan tidak boleh di Main thread.
+        val crop = withContext(Dispatchers.IO) {
+            cropForRatio(
+                context, sourceUri, options.ratio.ratio,
+                sourceAspectRatio, faceSampleUri, startMs, endMs
+            )
+        }
         suspendCancellableCoroutine { cont ->
             val cacheFile = File(context.cacheDir, "export_${System.currentTimeMillis()}.mp4")
-            val crop = cropForRatio(context, sourceUri, options.ratio.ratio, sourceAspectRatio)
             val mediaItemBuilder = MediaItem.Builder().setUri(sourceUri)
             // URL HLS YouTube tidak berakhiran .m3u8, jadi tipe konten harus
             // disebut eksplisit — kalau tidak, ExoPlayer menebak progresif
@@ -148,21 +157,28 @@ object ClipExporter {
     }
 
     /**
-     * Crop tengah ke rasio target ([OutputRatio.ratio]).
-     * - Video lebih lebar dari target (mis. 16:9 ke 9:16): potong kiri-kanan.
-     * - Video lebih tinggi dari target (mis. vertikal ke 16:9): potong atas-bawah.
+     * Crop ke rasio target ([OutputRatio.ratio]), mengikuti wajah pembicara
+     * kalau terdeteksi — bukan crop tengah buta.
+     * - Video lebih lebar dari target (mis. 16:9 ke 9:16): potong kiri-kanan,
+     *   jendela crop digeser supaya wajah utama (pembicara) tetap utuh.
+     * - Video lebih tinggi dari target: potong atas-bawah, sama-sama mengikuti wajah.
      * - Sudah sama: tidak di-crop (null).
      *
      * Dimensi dibaca dulu lewat MediaMetadataRetriever (jalan untuk file
      * lokal / stream progresif). Untuk HLS, retriever tidak bisa membaca
      * dimensi, jadi pakai [sourceAspectRatio] dari NewPipe (kalau ada).
-     * Kalau keduanya tidak ada, kembalikan null (tidak di-crop).
+     * Wajah dideteksi dari [faceSampleUri] (frame video-only / file lokal);
+     * kalau tidak ada wajah, jatuh kembali ke crop tengah.
+     * Panggil dari thread IO (baca frame + deteksi itu berat).
      */
-    private fun cropForRatio(
+    private suspend fun cropForRatio(
         context: Context,
         uri: Uri,
         targetRatio: Float,
-        sourceAspectRatio: Float? = null
+        sourceAspectRatio: Float? = null,
+        faceSampleUri: Uri? = null,
+        startMs: Long = 0L,
+        endMs: Long = 0L
     ): Crop? {
         val retrieverRatio = try {
             val retriever = MediaMetadataRetriever()
@@ -178,14 +194,28 @@ object ClipExporter {
             null
         }
         val ratio = retrieverRatio ?: sourceAspectRatio ?: return null
+        // Jendela crop mengikuti wajah kalau ada; kalau tidak, crop tengah.
+        val faceCenter = if (faceSampleUri != null && endMs > startMs) {
+            FaceCropDetector.detectMainFaceCenter(context, faceSampleUri, startMs, endMs)
+        } else {
+            null
+        }
         return when {
             ratio > targetRatio -> {
-                val cropFraction = (1f - targetRatio / ratio) / 2f
-                Crop(cropFraction, cropFraction, 0f, 0f)
+                // Potong kiri-kanan: pertahankan fraksi lebar = targetRatio / ratio.
+                val kept = targetRatio / ratio
+                val windowStart = faceCenter?.let { center ->
+                    (center.first - kept / 2f).coerceIn(0f, 1f - kept)
+                } ?: (1f - kept) / 2f
+                Crop(windowStart, 1f - kept - windowStart, 0f, 0f)
             }
             ratio < targetRatio -> {
-                val cropFraction = (1f - ratio / targetRatio) / 2f
-                Crop(0f, 0f, cropFraction, cropFraction)
+                // Potong atas-bawah: pertahankan fraksi tinggi = ratio / targetRatio.
+                val kept = ratio / targetRatio
+                val windowStart = faceCenter?.let { center ->
+                    (center.second - kept / 2f).coerceIn(0f, 1f - kept)
+                } ?: (1f - kept) / 2f
+                Crop(0f, 0f, windowStart, 1f - kept - windowStart)
             }
             else -> null
         }

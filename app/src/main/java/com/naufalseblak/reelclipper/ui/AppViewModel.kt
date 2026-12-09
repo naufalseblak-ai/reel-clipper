@@ -290,6 +290,17 @@ class AppViewModel : ViewModel() {
     // ---------------------------------------------------------------
 
     /** Export satu rentang sebagai klip. */
+    /**
+     * Sumber frame untuk deteksi wajah saat export: stream video-only
+     * YouTube (progresif, bisa dibaca frame-nya) kalau ada; kalau tidak,
+     * pakai sumber video itu sendiri (file galeri / stream muxed).
+     */
+    private fun faceSourceUri(): Uri? {
+        val info = (_youtubeState.value as? YouTubeFetchState.Ready)?.info
+        info?.videoOnlyUrl?.let { return Uri.parse(it) }
+        return _videoUri.value
+    }
+
     fun exportRange(context: Context, startMs: Long, endMs: Long) {
         val uri = _videoUri.value ?: return
         viewModelScope.launch {
@@ -299,7 +310,8 @@ class AppViewModel : ViewModel() {
             val out = ClipExporter.exportClip(
                 context, uri, startMs, endMs, name, currentExportOptions(),
                 isHls = _videoIsHls.value,
-                sourceAspectRatio = _sourceAspectRatio.value
+                sourceAspectRatio = _sourceAspectRatio.value,
+                faceSampleUri = faceSourceUri()
             ) { p -> _exportProgress.value = p }
             _exportProgress.value = null
             _statusMessage.value = if (out != null) {
@@ -326,7 +338,8 @@ class AppViewModel : ViewModel() {
                 val out = ClipExporter.exportClip(
                     context, uri, cursor, clipEnd, name, currentExportOptions(),
                     isHls = _videoIsHls.value,
-                    sourceAspectRatio = _sourceAspectRatio.value
+                    sourceAspectRatio = _sourceAspectRatio.value,
+                    faceSampleUri = faceSourceUri()
                 ) { p -> _exportProgress.value = p }
                 if (out == null) {
                     _statusMessage.value = "Export berhenti di klip $index"

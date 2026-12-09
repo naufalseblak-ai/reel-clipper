@@ -76,6 +76,10 @@ dependencies {
     // v2 — simpan API key Gemini user dengan enkripsi (tidak pernah hardcode).
     implementation("androidx.security:security-crypto:1.0.0")
 
+    // Crop mengikuti wajah pembicara: ML Kit Face Detection on-device
+    // (model bundled, gratis, tanpa API key).
+    implementation("com.google.mlkit:face-detection:16.1.7")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

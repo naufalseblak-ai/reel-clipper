@@ -41,7 +41,13 @@ data class YouTubeVideoInfo(
      * MediaMetadataRetriever tidak bisa membaca dimensi dari manifest HLS.
      * Null kalau tidak ada stream video berdimensi.
      */
-    val aspectRatio: Float? = null
+    val aspectRatio: Float? = null,
+    /**
+     * URL stream video-only resolusi tertinggi (progresif). Dipakai untuk
+     * sampling frame deteksi wajah saat export — frame HLS tidak bisa
+     * dibaca oleh MediaMetadataRetriever. Null kalau tidak ada.
+     */
+    val videoOnlyUrl: String? = null
 )
 
 /** Status pengambilan info/download YouTube di layar. */
@@ -141,6 +147,12 @@ object YouTubeRepository {
             .filter { it.width > 0 && it.height > 0 }
             .maxByOrNull { it.width * it.height }
         val aspectRatio = bestVideo?.let { it.width.toFloat() / it.height }
+        // Stream video-only resolusi tertinggi — sumber frame untuk deteksi
+        // wajah (progresif, jadi MediaMetadataRetriever bisa membacanya).
+        val videoOnlyUrl = info.videoStreams
+            .filter { it.isVideoOnly && it.width > 0 && it.height > 0 }
+            .maxByOrNull { it.width * it.height }
+            ?.content
         YouTubeVideoInfo(
             url = cleanUrl,
             title = title,
@@ -149,7 +161,8 @@ object YouTubeRepository {
             qualities = qualities,
             audioUrl = audio.content,
             audioItag = audio.itag,
-            aspectRatio = aspectRatio
+            aspectRatio = aspectRatio,
+            videoOnlyUrl = videoOnlyUrl
         )
     }
 
