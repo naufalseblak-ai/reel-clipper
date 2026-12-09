@@ -98,9 +98,9 @@ fun EditorScreen(viewModel: AppViewModel, onBack: () -> Unit, onOpenSettings: ()
             val item = itemBuilder
                 .setClippingConfiguration(
                     ClippingConfiguration.Builder()
-                    .setStartPositionMs((range.start * 1000).toLong())
-                    .setEndPositionMs((range.endInclusive * 1000).toLong())
-                    .build()
+                        .setStartPositionMs((range.start * 1000).toLong())
+                        .setEndPositionMs((range.endInclusive * 1000).toLong())
+                        .build()
                 )
                 .build()
             player.setMediaItem(item)
@@ -301,7 +301,7 @@ fun EditorScreen(viewModel: AppViewModel, onBack: () -> Unit, onOpenSettings: ()
                     if (!hasGeminiKey) {
                         Text(
                             "Isi API key Gemini (Google AI Studio, gratis) dulu di Pengaturan " +
-                            "agar tombol subtitle aktif. Tanpa key, aplikasi tetap jalan normal.",
+                                "agar tombol subtitle aktif. Tanpa key, aplikasi tetap jalan normal.",
                             style = MaterialTheme.typography.bodyMedium
                         )
                         OutlinedButton(onClick = onOpenSettings) { Text("Buka Pengaturan") }
@@ -319,7 +319,7 @@ fun EditorScreen(viewModel: AppViewModel, onBack: () -> Unit, onOpenSettings: ()
                         if (subtitleEntries.isNotEmpty()) {
                             Text(
                                 "Subtitle siap: ${subtitleEntries.size} baris. " +
-                                "Subtitle dibakar saat export.",
+                                    "Subtitle dibakar saat export.",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             OutlinedButton(onClick = { viewModel.clearSubtitles() }) {

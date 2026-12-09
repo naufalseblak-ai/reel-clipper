@@ -66,8 +66,8 @@ fun HomeScreen(
             Text("ReelClipper", style = MaterialTheme.typography.headlineMedium)
             Text(
                 "Tempel link YouTube atau pilih video dari galeri, lalu cari klip " +
-                "viralnya. Video YouTube tidak diunduh utuh — analisis pakai audio " +
-                "saja, baru klip yang dipilih yang diambil.",
+                    "viralnya. Video YouTube tidak diunduh utuh — analisis pakai audio " +
+                    "saja, baru klip yang dipilih yang diambil.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Spacer(Modifier.height(4.dp))
@@ -135,7 +135,7 @@ private fun YouTubeSection(viewModel: AppViewModel) {
             Text("Dari YouTube", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Tempel link video YouTube. Info video diambil dulu tanpa download, " +
-                "lalu kamu pilih kualitasnya.",
+                    "lalu kamu pilih kualitasnya.",
                 style = MaterialTheme.typography.bodyMedium
             )
             OutlinedTextField(
@@ -195,11 +195,11 @@ private fun YouTubeSection(viewModel: AppViewModel) {
                         },
                         enabled = selectedQuality != null,
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Download Audio & Siapkan Video") }
+                    ) { Text("Siapkan Video") }
                     Text(
-                        "Yang diunduh hanya trek audionya (kecil, untuk analisis). " +
                         "Video utuh tidak diunduh — klip yang dipilih nanti " +
-                        "diambil langsung dari stream saat export.",
+                            "diambil langsung dari stream saat export. Audio hanya " +
+                            "diunduh kalau kamu pakai cari di HP atau subtitle.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }

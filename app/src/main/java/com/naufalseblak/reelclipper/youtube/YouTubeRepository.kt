@@ -124,6 +124,7 @@ object YouTubeRepository {
         require(qualities.isNotEmpty()) {
             "Video ini tidak menyediakan stream gabungan video+audio maupun HLS. Coba video lain."
         }
+
         val audio = pickAudioStream(info.audioStreams)
         YouTubeVideoInfo(
             url = cleanUrl,

@@ -32,8 +32,10 @@ import com.naufalseblak.reelclipper.model.ViralProgress
 import com.naufalseblak.reelclipper.model.ViralSearchRequest
 
 /**
- * Layar "Cari Klip Viral": analisis on-device gratis (tanpa API key),
- * tampilkan top 5 kandidat dengan skor 0-100, alasan, Preview & Export.
+ * Layar "Cari Klip Viral": dua cara mencari — pakai Gemini (kirim link
+ * YouTube langsung, tanpa download audio, butuh API key) atau analisis
+ * on-device gratis (tanpa API key, audio diunduh dulu kalau dari YouTube).
+ * Tampilkan top 5 kandidat dengan skor 0-100, alasan, Preview & Export.
  *
  * User WAJIB pilih kategori dulu — sinyal viral beda per kategori:
  * - HUMOR: cari tawanya, lalu mundur ke awal ceritanya (setup).
@@ -48,6 +50,8 @@ fun ViralScreen(
 ) {
     val context = LocalContext.current
     val videoUri by viewModel.videoUri.collectAsState()
+    val hasGeminiKey by viewModel.hasGeminiKey.collectAsState()
+    val isYouTube = viewModel.isYouTubeSource
     val viralProgress by viewModel.viralProgress.collectAsState()
     val exportProgress by viewModel.exportProgress.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
@@ -67,7 +71,8 @@ fun ViralScreen(
             Text("Cari Klip Viral", style = MaterialTheme.typography.headlineSmall)
             Text(
                 "Pilih dulu kategorinya, baru aplikasi mencari. " +
-                    "Semuanya di HP, gratis, tanpa API key. " +
+                    "Dua cara: pakai Gemini (kirim link YouTube langsung, tanpa download audio — butuh API key) " +
+                    "atau cari di HP (gratis, tanpa key, tapi audio diunduh dulu). " +
                     "Hasilnya top 5 kandidat klip 15-30 detik.",
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -125,13 +130,25 @@ fun ViralScreen(
         }
 
         item {
+            if (isYouTube) {
+                Button(
+                    onClick = {
+                        if (category != null) viewModel.findViralClipsWithGemini(context, category, keywords)
+                    },
+                    enabled = canSearch,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Cari Klip Viral pakai Gemini") }
+                if (!hasGeminiKey) {
+                    Text("Butuh API key Gemini — isi dulu di Pengaturan.")
+                }
+            }
             Button(
                 onClick = {
                     if (category != null) viewModel.findViralClips(context, category, keywords)
                 },
                 enabled = canSearch,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Cari Klip Viral") }
+            ) { Text("Cari di HP (tanpa API key)") }
             if (videoUri == null) Text("Pilih video dulu di layar utama.")
             else if (category == null) Text("Pilih dulu kategorinya di atas.")
             else if (category == ClipCategory.SERIUS && keywords.isEmpty()) {

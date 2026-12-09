@@ -19,6 +19,7 @@ import com.naufalseblak.reelclipper.model.ViralProgress
 import com.naufalseblak.reelclipper.model.WatermarkConfig
 import com.naufalseblak.reelclipper.settings.ApiKeyStore
 import com.naufalseblak.reelclipper.subtitle.AudioSegmentExtractor
+import com.naufalseblak.reelclipper.subtitle.GeminiClipFinder
 import com.naufalseblak.reelclipper.subtitle.GeminiSubtitleService
 import com.naufalseblak.reelclipper.viral.ViralClipFinder
 import com.naufalseblak.reelclipper.youtube.YouTubeFetchState
@@ -79,7 +80,8 @@ class AppViewModel : ViewModel() {
     private val _audioUri = MutableStateFlow<Uri?>(null)
     val audioUri: StateFlow<Uri?> = _audioUri.asStateFlow()
 
-    val isYouTubeSource: Boolean get() = _audioUri.value != null
+    private val _isYouTubeSource = MutableStateFlow(false)
+    val isYouTubeSource: Boolean get() = _isYouTubeSource.value
 
     // ---------------------------------------------------------------
     // v2 — Pilihan export (rasio, watermark) + subtitle Gemini
@@ -105,6 +107,7 @@ class AppViewModel : ViewModel() {
         _videoName.value = name
         _videoDurationMs.value = getDurationMs(context, uri)
         _audioUri.value = null
+        _isYouTubeSource.value = false
         _subtitleEntries.value = emptyList()
         _subtitleStatus.value = ""
         _viralProgress.value = null
@@ -141,42 +144,49 @@ class AppViewModel : ViewModel() {
     }
 
     /**
-     * Setelah user pilih kualitas: download HANYA trek audio (kecil),
-     * lalu jadikan URL stream kualitas itu sebagai sumber video.
-     * Video utuh TIDAK PERNAH diunduh — saat export, Transformer hanya
-     * mengambil byte rentang klip lewat HTTP Range.
+     * Setelah user pilih kualitas: langsung jadikan URL stream kualitas itu
+     * sebagai sumber video — TANPA download audio. Audio hanya diunduh nanti
+     * kalau dibutuhkan (pencari on-device atau subtitle); pencari Gemini
+     * tidak butuh audio sama sekali karena Gemini menonton link YouTube
+     * langsung. Video utuh TIDAK PERNAH diunduh — saat export, Transformer
+     * hanya mengambil byte rentang klip lewat HTTP Range.
      */
     fun prepareYouTubeVideo(context: Context, quality: YouTubeQuality) {
         val info = (_youtubeState.value as? YouTubeFetchState.Ready)?.info ?: return
-        viewModelScope.launch {
-            _youtubeState.value = YouTubeFetchState.Downloading(0f)
-            try {
-                val audioFile = YouTubeRepository.downloadAudio(
-                    context, info.audioUrl, info.audioItag
-                ) { p -> _youtubeState.value = YouTubeFetchState.Downloading(p) }
-                setYouTubeVideo(info, quality, audioFile)
-                _youtubeState.value = YouTubeFetchState.Ready(info)
-                _statusMessage.value =
-                    "Siap: ${info.title} (${formatDuration(info.durationMs)}). " +
-                    "Audio sudah diunduh untuk analisis, videonya tidak diunduh utuh."
-            } catch (e: Exception) {
-                _youtubeState.value = YouTubeFetchState.Failed(
-                    "Download audio gagal: ${e.message ?: "coba lagi"}"
-                )
-            }
-        }
+        setYouTubeVideo(info, quality, audioFile = null)
+        _statusMessage.value =
+            "Siap: ${info.title} (${formatDuration(info.durationMs)}). " +
+                "Video siap — audio tidak diunduh."
     }
 
-    private fun setYouTubeVideo(info: YouTubeVideoInfo, quality: YouTubeQuality, audioFile: File) {
+    private fun setYouTubeVideo(info: YouTubeVideoInfo, quality: YouTubeQuality, audioFile: File?) {
         _videoUri.value = Uri.parse(quality.url)
         _videoIsHls.value = quality.isHls
+        _isYouTubeSource.value = true
         _videoName.value = info.title
         _videoDurationMs.value = info.durationMs
-        _audioUri.value = Uri.fromFile(audioFile)
+        _audioUri.value = audioFile?.let { Uri.fromFile(it) }
         _subtitleEntries.value = emptyList()
         _subtitleStatus.value = ""
         _viralProgress.value = null
         _pendingTrim.value = null
+    }
+
+    /**
+     * Download trek audio YouTube kalau belum ada. Dipakai HANYA oleh
+     * pencari on-device dan subtitle — pencari Gemini tidak memanggil ini.
+     * Mengembalikan Uri file audio, atau null kalau info video / download
+     * tidak tersedia. Harus dipanggil dari dalam coroutine.
+     */
+    private suspend fun ensureYouTubeAudio(context: Context): Uri? {
+        _audioUri.value?.let { return it }
+        val info = (_youtubeState.value as? YouTubeFetchState.Ready)?.info ?: return null
+        return try {
+            val file = YouTubeRepository.downloadAudio(context, info.audioUrl, info.audioItag) { }
+            Uri.fromFile(file).also { _audioUri.value = it }
+        } catch (e: Exception) {
+            null
+        }
     }
 
     // ---------------------------------------------------------------
@@ -229,6 +239,13 @@ class AppViewModel : ViewModel() {
                 _subtitleStatus.value = "Isi API key Gemini dulu di Pengaturan."
                 return@launch
             }
+            if (isYouTubeSource && _audioUri.value == null) {
+                _subtitleStatus.value = "Mengunduh audio dulu untuk subtitle..."
+                ensureYouTubeAudio(context) ?: run {
+                    _subtitleStatus.value = "Download audio gagal."
+                    return@launch
+                }
+            }
             val sourceUri = _audioUri.value ?: _videoUri.value ?: return@launch
             _subtitleStatus.value = "Menyiapkan audio klip..."
             val audioFile = withContext(Dispatchers.IO) {
@@ -244,7 +261,7 @@ class AppViewModel : ViewModel() {
                     _subtitleEntries.value = result.entries
                     _subtitleStatus.value =
                         "Subtitle siap: ${result.entries.size} baris. " +
-                        "Subtitle akan dibakar saat export."
+                            "Subtitle akan dibakar saat export."
                 }
                 is GeminiSubtitleService.Result.Failure -> {
                     _subtitleStatus.value = "Subtitle gagal: ${result.message}"
@@ -322,8 +339,20 @@ class AppViewModel : ViewModel() {
         val uri = _videoUri.value ?: return
         viewModelScope.launch {
             _viralProgress.value = ViralProgress.Analyzing("Mulai menganalisis...")
+            // Sumber YouTube: analisis on-device butuh file audio. Kalau
+            // belum diunduh, unduh dulu sekarang (bukan di awal).
+            var audioUri = _audioUri.value
+            if (audioUri == null && isYouTubeSource) {
+                _viralProgress.value = ViralProgress.Analyzing("Mengunduh audio dulu untuk analisis...")
+                audioUri = ensureYouTubeAudio(context)
+                if (audioUri == null) {
+                    _viralProgress.value = ViralProgress.Failed(
+                        "Download audio gagal. Coba lagi, atau pakai cari pakai Gemini."
+                    )
+                    return@launch
+                }
+            }
             val finder = ViralClipFinder()
-            val audioUri = _audioUri.value
             val candidates = if (audioUri != null) {
                 finder.findCandidatesAudioOnly(
                     context, audioUri, category, keywords, _videoDurationMs.value
@@ -343,6 +372,40 @@ class AppViewModel : ViewModel() {
                 )
             } else {
                 ViralProgress.Done(candidates)
+            }
+        }
+    }
+
+    /**
+     * Cari klip viral pakai Gemini: kirim link YouTube langsung ke Gemini
+     * (tanpa download audio — Gemini menonton videonya sendiri).
+     * Hanya untuk sumber YouTube; butuh API key di Pengaturan.
+     */
+    fun findViralClipsWithGemini(context: Context, category: ClipCategory, keywords: List<String>) {
+        val info = (_youtubeState.value as? YouTubeFetchState.Ready)?.info ?: return
+        viewModelScope.launch {
+            val key = ApiKeyStore.getKey(context)
+            if (key == null) {
+                _viralProgress.value = ViralProgress.Failed(
+                    "API key Gemini belum diisi. Isi dulu di Pengaturan, lalu coba lagi."
+                )
+                return@launch
+            }
+            _viralProgress.value = ViralProgress.Analyzing("Gemini sedang menonton videonya...")
+            when (val result = GeminiClipFinder.findClips(key, info.url, info.durationMs, category, keywords)) {
+                is GeminiClipFinder.Result.Success -> {
+                    _viralProgress.value = if (result.candidates.isEmpty()) {
+                        ViralProgress.Failed(
+                            "Gemini tidak menemukan momen yang cocok. " +
+                                "Coba kategori lain atau video lain."
+                        )
+                    } else {
+                        ViralProgress.Done(result.candidates)
+                    }
+                }
+                is GeminiClipFinder.Result.Failure -> {
+                    _viralProgress.value = ViralProgress.Failed(result.message)
+                }
             }
         }
     }

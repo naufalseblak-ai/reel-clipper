@@ -25,19 +25,18 @@ android {
             )
         }
     }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
         // NewPipeExtractor memakai API Java 8+ (java.time, dsb.) —
         // desugaring supaya tetap jalan di minSdk 26.
+        // Kotlin DSL: propertinya isCoreLibraryDesugaringEnabled
+        // (coreLibraryDesugaringEnabled hanya ada di Groovy DSL).
         isCoreLibraryDesugaringEnabled = true
     }
-
     kotlinOptions {
         jvmTarget = "17"
     }
-
     buildFeatures {
         compose = true
     }
@@ -68,6 +67,8 @@ dependencies {
 
     // v2 — YouTube tanpa API key: NewPipeExtractor (GPLv3) + OkHttp.
     // Desugaring untuk API Java 8+ NewPipeExtractor di minSdk 26.
+    // Varian _nio dipakai karena dokumentasi NewPipeExtractor mewajibkannya
+    // untuk minSdk di bawah 33 (dipakai API java.nio di dalamnya).
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.0.4")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
