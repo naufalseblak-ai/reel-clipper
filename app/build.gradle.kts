@@ -39,6 +39,9 @@ android {
     }
     buildFeatures {
         compose = true
+        // BuildConfig (dipakai HomeScreen untuk menampilkan nomor versi).
+        // AGP 8 tidak menggenerate-nya secara default — harus diaktifkan.
+        buildConfig = true
     }
 }
 
